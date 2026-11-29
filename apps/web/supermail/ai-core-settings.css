@@ -1,0 +1,17 @@
+@import "../../../packages/supermail/node_modules/tailwindcss/theme.css" layer(theme);
+@import "../../../packages/supermail/node_modules/tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../../../packages/supermail/src/components/settings/AiCoreSettings.tsx";
+@source "../../../packages/supermail/src/components/ai/AiCoreDownloadConsent.tsx";
+@source "../../../packages/supermail/src/components/ui/Button.tsx";
+@source "../../../packages/supermail/src/components/ui/Modal.tsx";
+
+@theme inline {
+  --color-accent: var(--green);
+  --color-accent-hover: var(--green);
+  --color-bg-primary: var(--dialog-bg);
+  --color-bg-hover: var(--surface-hover);
+  --color-border-primary: var(--border);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-muted);
+}

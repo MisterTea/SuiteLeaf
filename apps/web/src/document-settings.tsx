@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, LogIn, Settings } from "lucide-react";
-import { Navigate, useNavigate } from "react-router-dom";
-import type { AndroidUpdateInfo, DocumentScanProgress, GoogleDriveStatus } from "@suiteleaf/core";
+import { useNavigate } from "react-router-dom";
+import type { AndroidUpdateInfo, DocumentScanProgress, DocumentScanStatus, GoogleDriveStatus } from "@suiteleaf/core";
 import { AssistantOptIn } from "./ai/assistant-settings";
+import { AndroidAiSettings } from "./android/AndroidAiSettings";
 import { ConnectDialog } from "./drive/SignIn";
 import { useMode } from "./mode";
 
@@ -23,9 +24,8 @@ function scanStatus(scan: DocumentScanProgress) {
 }
 
 export function SettingsButton() {
-  const { mode } = useMode();
   const navigate = useNavigate();
-  return mode.kind === "single" ? (
+  return (
     <button
       type="button"
       className="sidebar-icon-button"
@@ -35,7 +35,7 @@ export function SettingsButton() {
     >
       <Settings size={18} aria-hidden="true" />
     </button>
-  ) : null;
+  );
 }
 
 /** Keep the native application menu available while editing a document. */
@@ -59,13 +59,14 @@ export function DocumentSettings() {
 
 export function SettingsPage() {
   const { mode, locked } = useMode();
+  const cluster = mode.kind === "cluster";
   const navigate = useNavigate();
   const [directory, setDirectory] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [scan, setScan] = useState<DocumentScanProgress | null>(null);
-  const [action, setAction] = useState<"choose" | "rescan" | null>(null);
+  const [documentScan, setDocumentScan] = useState<DocumentScanStatus | null>(null);
   const [driveStatus, setDriveStatus] = useState<GoogleDriveStatus | null>(null);
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveError, setDriveError] = useState("");
@@ -76,9 +77,9 @@ export function SettingsPage() {
   const [updateBusy, setUpdateBusy] = useState<"checking" | "installing" | null>(null);
   const [updateNote, setUpdateNote] = useState("");
   const [updateError, setUpdateError] = useState("");
-  const scanning = useRef(false);
+  const scan = documentScan?.progress;
   const available = !!window.suiteleaf?.chooseDocumentsDirectory;
-  const googleDrive = window.suiteleaf?.googleDrive;
+  const googleDrive = cluster ? undefined : window.suiteleaf?.googleDrive;
   const isAndroid = window.suiteleaf?.platform === "android";
   useEffect(() => {
     if (!updater) return;
@@ -105,26 +106,31 @@ export function SettingsPage() {
     };
   }, [googleDrive]);
   useEffect(() => {
-    return window.suiteleaf?.onDocumentScan?.((progress) => {
-      if (scanning.current) setScan(progress);
-    });
-  }, []);
-  useEffect(() => {
-    if (mode.kind !== "single") return;
+    if (isAndroid || cluster) return;
+    const bridge = window.suiteleaf;
     let cancelled = false;
-    void window.suiteleaf
-      ?.getDocumentsDirectory?.()
-      .then((path) => {
-        if (!cancelled) setDirectory(path);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(String(e));
-      });
+    let receivedUpdate = false;
+    const applyStatus = (status: DocumentScanStatus | null) => {
+      if (cancelled) return;
+      setDocumentScan(status);
+      if (status) setDirectory(status.directory);
+    };
+    const unsubscribe = bridge?.onDocumentScanStatus?.((status) => {
+      receivedUpdate = true;
+      applyStatus(status);
+    });
+    const initial = bridge?.getDocumentScanStatus?.() ??
+      bridge?.getDocumentsDirectory?.().then((path) => ({ directory: path, progress: null }));
+    void initial?.then((status) => {
+      if (!receivedUpdate) applyStatus(status);
+    }).catch((e) => {
+      if (!cancelled && !receivedUpdate) setError(String(e));
+    });
     return () => {
       cancelled = true;
+      unsubscribe?.();
     };
-  }, [mode.kind]);
-  if (mode.kind !== "single") return <Navigate to="/" replace />;
+  }, [isAndroid, cluster]);
   return (
     <main className="settings-page">
       <header className="settings-header">
@@ -137,30 +143,33 @@ export function SettingsPage() {
         </button>
         <h1>Settings</h1>
       </header>
-      <section className="settings-card" aria-labelledby="assistant-title">
-        <h2 id="assistant-title">Assistant</h2>
-        <p>
-          {isAndroid
-            ? "The assistant is on. Documents, spreadsheets, and slides still work if you turn it off. On Android, it runs Gemini Nano (Full) on-device via AICore."
-            : "The assistant is on. Documents, spreadsheets, and slides still work if you turn it off. Leaving it on can download a model onto this computer."}
-        </p>
-        <AssistantOptIn />
-      </section>
-      {locked ? null : (
+      {isAndroid ? (
+        <AndroidAiSettings />
+      ) : (
+        <section className="settings-card" aria-labelledby="assistant-title">
+          <h2 id="assistant-title">Assistant</h2>
+          <p>
+            {window.suiteleaf?.ai && !cluster
+              ? "Turn the assistant on or off. Using the assistant can download a model onto this computer."
+              : "Turn the assistant on or off for this app."}
+          </p>
+          <AssistantOptIn />
+        </section>
+      )}
+      {!locked && !isAndroid && !cluster ? (
         <section className="settings-card" aria-labelledby="server-title">
           <h2 id="server-title">Server</h2>
           <p>
             Connect this app to a SuiteLeaf server. Files then live in
-            SuiteDrive for your organization. Files already on this{" "}
-            {isAndroid ? "device" : "computer"} stay here.
+            SuiteDrive for your organization. Files already on this computer stay here.
           </p>
           <button type="button" onClick={() => setConnecting(true)}>
             <LogIn size={14} aria-hidden="true" />
             Connect to a server
           </button>
         </section>
-      )}
-      {connecting ? <ConnectDialog onClose={() => setConnecting(false)} /> : null}
+      ) : null}
+      {connecting && !isAndroid ? <ConnectDialog onClose={() => setConnecting(false)} /> : null}
       {googleDrive ? (
         <section
           className="settings-card"
@@ -244,7 +253,7 @@ export function SettingsPage() {
             )}
           </div>
         </section>
-      ) : (
+      ) : !isAndroid && !cluster ? (
         <section
           className="settings-card"
           aria-labelledby="document-directory-title"
@@ -261,7 +270,7 @@ export function SettingsPage() {
                 with your cloud storage.
               </p>
               <p className="settings-directory">{directory || "Loading…"}</p>
-              {error && <p role="alert">{error}</p>}
+              {(error || documentScan?.error) && <p role="alert">{error || documentScan?.error}</p>}
               {scan && (
                 <label className="settings-scan">
                   <span>{scanStatus(scan)}</span>
@@ -278,55 +287,39 @@ export function SettingsPage() {
               <div className="settings-actions">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={choosing}
                   onClick={() => {
-                    scanning.current = true;
-                    setAction("choose");
-                    setBusy(true);
-                    setScan(null);
+                    setChoosing(true);
                     setError("");
                     void window.suiteleaf!.chooseDocumentsDirectory!()
                       .then((path) => {
                         if (path) setDirectory(path);
                       })
                       .catch((e) => setError(String(e)))
-                      .finally(() => {
-                        scanning.current = false;
-                        setAction(null);
-                        setBusy(false);
-                        setScan(null);
-                      });
+                      .finally(() => setChoosing(false));
                   }}
                 >
-                  {action === "choose" ? "Scanning…" : "Choose folder…"}
+                  Choose folder…
                 </button>
                 {window.suiteleaf?.rescanDocumentsDirectory && (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={choosing || rescanning || !!scan}
                     onClick={() => {
-                      scanning.current = true;
-                      setAction("rescan");
-                      setBusy(true);
-                      setScan(null);
+                      setRescanning(true);
                       setError("");
                       void window.suiteleaf!.rescanDocumentsDirectory!()
                         .catch((e) => setError(String(e)))
-                        .finally(() => {
-                          scanning.current = false;
-                          setAction(null);
-                          setBusy(false);
-                          setScan(null);
-                        });
+                        .finally(() => setRescanning(false));
                     }}
                   >
-                    {action === "rescan" ? "Scanning…" : "Rescan everything"}
+                    {scan || rescanning ? "Scanning…" : "Rescan everything"}
                   </button>
                 )}
               </div>
               <p>
-                Changing the directory leaves your existing files in place. Use
-                Save As to save a document in the selected folder.
+                Choosing a new directory clears the saved-file index and rebuilds
+                it in the background. Your files and recovery drafts stay in place.
               </p>
               {window.suiteleaf?.rescanDocumentsDirectory && (
                 <p>
@@ -343,7 +336,7 @@ export function SettingsPage() {
             </p>
           )}
         </section>
-      )}
+      ) : null}
       {updater ? (
         <section className="settings-card" aria-labelledby="app-updates-title">
           <h2 id="app-updates-title">App Updates</h2>

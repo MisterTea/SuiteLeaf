@@ -16,7 +16,6 @@ import {
   X,
 } from "lucide-react";
 import type { AndroidUpdateInfo, GoogleDriveStatus } from "@suiteleaf/core";
-import { SettingsButton } from "../document-settings";
 import { DrawingIcon, NewDrawingCard, type NewKind } from "../drawing-home";
 import { formsEnabled } from "../flags";
 import { forgetLeftServer, leftServer } from "../mode";
@@ -392,7 +391,6 @@ export function LocalSidebar({
                   : "Offline ready. Download a file to back it up or move it."}
           </small>
         </div>
-        <SettingsButton />
       </div>
     </aside>
   );

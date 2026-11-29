@@ -59,6 +59,7 @@ describe("desktop preload bridge", () => {
       [bridge.getDocumentsDirectory(), ["documents:get"]],
       [bridge.chooseDocumentsDirectory(), ["documents:choose"]],
       [bridge.rescanDocumentsDirectory(), ["documents:rescan"]],
+      [bridge.getDocumentScanStatus(), ["documents:scan-status"]],
       [bridge.reload("a"), ["files:reload", "a"]],
       [bridge.listFolders(), ["folders:list"]],
       [bridge.createFolder("x", "y"), ["folders:create", "x", "y"]],
@@ -104,6 +105,19 @@ describe("desktop preload bridge", () => {
     stopScan();
     electron.emit("documents:scan", { files: 0, folders: 0 });
     expect(scans).toHaveLength(2);
+
+    const onStatus = vi.fn();
+    const stopScanStatus = bridge.onDocumentScanStatus(onStatus);
+    electron.emit("documents:scan-status", { directory: "/Docs", progress: { files: 1, folders: 2 } });
+    electron.emit("documents:scan-status", { directory: "/Docs", progress: null, error: "Offline" });
+    electron.emit("documents:scan-status", { directory: "/Docs", progress: {} });
+    expect(onStatus.mock.calls).toEqual([
+      [{ directory: "/Docs", progress: { files: 1, folders: 2 } }],
+      [{ directory: "/Docs", progress: null, error: "Offline" }],
+    ]);
+    stopScanStatus();
+    electron.emit("documents:scan-status", null);
+    expect(onStatus).toHaveBeenCalledTimes(2);
 
     const changed = vi.fn();
     const stopChanged = bridge.onFilesChanged(changed);

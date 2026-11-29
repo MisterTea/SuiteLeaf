@@ -4,7 +4,7 @@ import { useMode } from "../mode";
 import { completionsUrl } from "./openai-completions";
 import { readAiPreferences, readModelName, writeAiPreferences, onAiPreferencesChanged, type AiPlace } from "./preferences";
 
-function useAiPreferences() {
+export function useAiPreferences() {
   return useSyncExternalStore(onAiPreferencesChanged, readAiPreferences);
 }
 
@@ -19,12 +19,10 @@ export function assistantWhere(demo: boolean, cluster: boolean): string {
       return "a remote endpoint";
     }
   }
-  if (cluster) return "on the server";
-  if (window.suiteleaf?.ai) {
-    return window.suiteleaf.platform === "android"
-      ? "on this device (AICore)"
-      : "on this computer";
+  if (window.suiteleaf?.platform === "android" && window.suiteleaf.ai) {
+    return "on this device (AICore)";
   }
+  if (!cluster && window.suiteleaf?.ai) return "on this computer";
   return "on the server";
 }
 
@@ -87,6 +85,35 @@ export function AssistantOptIn() {
   );
 }
 
+export function RemoteEndpointFields() {
+  const prefs = useAiPreferences();
+  return (
+    <>
+      <label>
+        Endpoint
+        <input
+          aria-label="Endpoint"
+          type="url"
+          placeholder="http://127.0.0.1:8080/v1"
+          value={prefs.endpoint}
+          spellCheck={false}
+          onChange={(event) => writeAiPreferences({ endpoint: event.target.value })}
+        />
+      </label>
+      <label>
+        API key
+        <input
+          aria-label="API key"
+          type="password"
+          autoComplete="off"
+          value={prefs.apiKey}
+          onChange={(event) => writeAiPreferences({ apiKey: event.target.value })}
+        />
+      </label>
+    </>
+  );
+}
+
 /** Serverless mode keeps the in-page model and does not offer this choice. */
 export function AssistantSettings() {
   const { demo, mode } = useMode();
@@ -94,9 +121,9 @@ export function AssistantSettings() {
   if (demo) return null;
   const cluster = mode.kind === "cluster";
   const isAndroid = window.suiteleaf?.platform === "android";
-  const onComputer = !cluster && !!window.suiteleaf?.ai;
+  const onComputer = (!cluster || isAndroid) && !!window.suiteleaf?.ai;
   const placeLabel =
-    cluster || !onComputer
+    !onComputer
       ? "On the server"
       : isAndroid
         ? "On this device (Android AICore)"
@@ -172,31 +199,7 @@ export function AssistantSettings() {
           </datalist>
         </label>
       )}
-      {prefs.place === "remote" ? (
-        <>
-          <label>
-            Endpoint
-            <input
-              aria-label="Endpoint"
-              type="url"
-              placeholder="http://127.0.0.1:8080/v1"
-              value={prefs.endpoint}
-              spellCheck={false}
-              onChange={(event) => writeAiPreferences({ endpoint: event.target.value })}
-            />
-          </label>
-          <label>
-            API key
-            <input
-              aria-label="API key"
-              type="password"
-              autoComplete="off"
-              value={prefs.apiKey}
-              onChange={(event) => writeAiPreferences({ apiKey: event.target.value })}
-            />
-          </label>
-        </>
-      ) : null}
+      {prefs.place === "remote" ? <RemoteEndpointFields /> : null}
       <p>{hint}</p>
       {window.suiteleaf?.ai?.removeDownloaded ? (
         <RemoveDownloadedModel

@@ -256,4 +256,24 @@ describe("AndroidFileStore (metadata-only sync + on-demand download)", () => {
     expect(localCopy?.recovery).toBe(true);
     expect(localCopy?.file.title).toBe("Shared Spec (Android edit)");
   });
+
+  it("preserves Android SAF content:// URI paths across save, list, and get", async () => {
+    const api = {} as unknown as GoogleDriveApiClient;
+    const { store } = await makeStore(api, { isOnline: () => false });
+    const uri = "content://com.google.android.apps.docs.storage/document/acc%3D1%3Bdoc%3D42";
+    const doc = createFile("doc", "Drive Note");
+
+    const saved = await store.save({ file: doc, path: uri });
+    expect(saved.path).toBe(uri);
+
+    const fetched = await store.get(doc.id);
+    expect(fetched?.path).toBe(uri);
+
+    const listed = await store.list();
+    expect(listed.find((r) => r.file.id === doc.id)?.path).toBe(uri);
+
+    // Subsequent saves without repeating path keep the linked content:// URI.
+    const updated = await store.save({ file: { ...doc, title: "Drive Note v2" } });
+    expect(updated.path).toBe(uri);
+  });
 });

@@ -43,6 +43,7 @@ import { useAgentHost } from "../ai/host";
 import { InstallButton } from "../InstallButton";
 import { AiButton } from "../ai/AgentSidebar";
 import { FeedbackButton } from "../feedback/FeedbackButton";
+import { SettingsButton } from "../document-settings";
 import { homeSnapshot, homeTools, type HomeAgentContext } from "../ai/tools/files";
 import { connectTools } from "../ai/tools/cluster";
 import { message } from "../error-message";
@@ -136,35 +137,44 @@ export function LocalHome() {
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  const refreshRevision = useRef({ value: 0 });
   const refresh = useCallback(
-    () =>
-      Promise.all([
+    () => {
+      const revision = ++refreshRevision.current.value;
+      return Promise.all([
         storage.list(),
         window.suiteleaf?.listFolders?.() ?? null,
         window.suiteleaf?.getDocumentsDirectory?.() ?? "",
       ])
         // Cached copies of server files belong to cluster mode.
         .then(async ([all, nextFolders, documents]) => {
+          if (revision !== refreshRevision.current.value) return;
           const local = all.filter((r) => !r.drive);
           const now = new Date();
           const expired = local.filter((r) => isTrashExpired(r, now));
           if (expired.length)
             await Promise.all(expired.map((r) => storage.remove(r.file.id)));
+          if (revision !== refreshRevision.current.value) return;
           setRecords(local.filter((r) => !isTrashExpired(r, now)));
           setOpened(readOpened());
           setFolders(nextFolders);
           setRoot(documents);
         })
-        .catch((e) => setError(message(e))),
+        .catch((e) => {
+          if (revision === refreshRevision.current.value) setError(message(e));
+        });
+    },
     [],
   );
   useEffect(() => {
+    const revision = refreshRevision.current;
     void refresh();
     // The assistant's "Undo all of this" puts files back behind the list's back.
     const changed = () => void refresh();
     window.addEventListener("suiteleaf:library-changed", changed);
     const unsubscribe = window.suiteleaf?.onFilesChanged?.(changed);
     return () => {
+      revision.value++;
       clearTimeout(undoTimer.current);
       window.removeEventListener("suiteleaf:library-changed", changed);
       unsubscribe?.();
@@ -587,6 +597,7 @@ export function LocalHome() {
             <AiButton />
             <FeedbackButton />
             <InstallButton />
+            <SettingsButton />
           </div>
         </header>
         <LeftServerNotice />

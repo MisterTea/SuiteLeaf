@@ -63,7 +63,7 @@ const fitted = (editor: ReturnType<typeof openSlides>) =>
 
 const touch = (target: Element, type: string, x: number, y: number) => fireEvent(target,
   new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1,
-    pointerType: "touch", clientX: x, clientY: y }));
+    pointerType: "touch", isPrimary: true, clientX: x, clientY: y }));
 
 async function onPhone(run: () => Promise<void>) {
   const width = window.innerWidth;

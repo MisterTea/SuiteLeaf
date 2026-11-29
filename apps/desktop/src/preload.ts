@@ -1,20 +1,39 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { DesktopBridge, DesktopTabState, DocumentScanProgress } from "@suiteleaf/core";
+import type { DesktopBridge, DesktopTabState, DocumentScanProgress, DocumentScanStatus } from "@suiteleaf/core";
 import type { AiGenerateEvent, AiStatus } from "@suiteleaf/core/ai";
+
+function scanProgress(value: unknown): DocumentScanProgress | undefined {
+  if (!value || typeof value !== "object") return;
+  const { files, folders, total } = value as DocumentScanProgress;
+  if (!Number.isFinite(files) || !Number.isFinite(folders)) return;
+  if (total != null && !Number.isFinite(total)) return;
+  return total == null ? { files, folders } : { files, folders, total };
+}
+
 const bridge: DesktopBridge = {
   getDocumentsDirectory: () => ipcRenderer.invoke("documents:get"),
   chooseDocumentsDirectory: () => ipcRenderer.invoke("documents:choose"),
   rescanDocumentsDirectory: () => ipcRenderer.invoke("documents:rescan"),
   onDocumentScan: (callback) => {
     const listener = (_event: unknown, progress: unknown) => {
-      if (!progress || typeof progress !== "object") return;
-      const { files, folders, total } = progress as DocumentScanProgress;
-      if (!Number.isFinite(files) || !Number.isFinite(folders)) return;
-      if (total != null && !Number.isFinite(total)) return;
-      callback(total == null ? { files, folders } : { files, folders, total });
+      const parsed = scanProgress(progress);
+      if (parsed) callback(parsed);
     };
     ipcRenderer.on("documents:scan", listener);
     return () => ipcRenderer.removeListener("documents:scan", listener);
+  },
+  getDocumentScanStatus: () => ipcRenderer.invoke("documents:scan-status"),
+  onDocumentScanStatus: (callback) => {
+    const listener = (_event: unknown, value: unknown) => {
+      if (value === null) return callback(null);
+      if (!value || typeof value !== "object") return;
+      const { directory, progress, error } = value as DocumentScanStatus;
+      if (typeof directory !== "string" || (error !== undefined && typeof error !== "string")) return;
+      const parsed = progress === null ? null : scanProgress(progress);
+      if (parsed !== undefined) callback({ directory, progress: parsed, error });
+    };
+    ipcRenderer.on("documents:scan-status", listener);
+    return () => ipcRenderer.removeListener("documents:scan-status", listener);
   },
   onFilesChanged: (callback) => {
     const listener = () => callback();

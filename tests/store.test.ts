@@ -329,6 +329,43 @@ it("switches the indexed directory without moving files and skips partial cloud 
   expect(await readFile(path, "utf8")).toBe("partial download");
 });
 
+it("clears the saved-file index before rescanning a new directory and keeps recovery drafts", async () => {
+  const first = join(dir, "first");
+  const second = join(dir, "second");
+  await mkdir(join(first, "nested"), { recursive: true });
+  await mkdir(second);
+  const old = createFile("doc", "Old folder");
+  const dismissed = createFile("doc", "Dismissed");
+  const next = createFile("doc", "New folder");
+  const draft = createFile("doc", "Recovery draft");
+  const oldPath = join(first, "old.sldoc");
+  await store.setDocumentDirectory(first);
+  await store.saveAs({ file: old, starred: true }, oldPath);
+  await store.saveAs({ file: dismissed }, join(first, "dismissed.sldoc"));
+  await store.remove(dismissed.id);
+  await store.saveAs({ file: next }, join(second, "next.sldoc"));
+  await store.save({ file: draft });
+  await store.syncFolder(first);
+  expect(store.folderPaths(first)).toEqual(["nested"]);
+
+  await store.setDocumentDirectory(second);
+  expect(store.folderPaths(first)).toEqual([]);
+  expect((await store.list()).map((record) => record.file.id)).toEqual([draft.id]);
+  expect(await parseFileBytes(await readFile(oldPath))).toEqual(old);
+
+  const reopened = trackedStore(join(dir, "data"));
+  await reopened.init();
+  expect((await reopened.get(draft.id))?.file).toEqual(draft);
+  expect((await reopened.list()).map((record) => record.file.id)).toEqual([draft.id]);
+  await reopened.syncFolder(second);
+  expect((await reopened.get(next.id))?.file).toEqual(next);
+
+  await reopened.setDocumentDirectory(first);
+  await reopened.syncFolder(first);
+  expect((await reopened.get(old.id))?.starred).toBeUndefined();
+  expect((await reopened.get(dismissed.id))?.file).toEqual(dismissed);
+});
+
 it("keeps dismissed directory files hidden until their contents change, including after restart", async () => {
   const docs = join(dir, "docs");
   await mkdir(docs);

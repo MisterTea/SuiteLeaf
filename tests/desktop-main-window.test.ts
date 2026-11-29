@@ -72,6 +72,10 @@ vi.mock("../apps/desktop/src/app-protocol", () => ({
   registerAppProtocol: mocks.registerAppProtocol,
 }));
 vi.mock("../apps/desktop/src/ai", () => ({ registerAi: mocks.registerAi }));
+vi.mock("../apps/desktop/src/supermail-host", () => ({
+  initSupermailHost: vi.fn(async () => {}),
+  closeSupermailHost: vi.fn(),
+}));
 vi.mock("../apps/desktop/src/documents-directory", () => ({
   DocumentsDirectory: class {
     constructor(_store: unknown, onChange: () => void) {
@@ -85,6 +89,7 @@ vi.mock("../apps/desktop/src/store", async (load) => {
   const { basename, join } = await import("node:path");
   const store = {
     init: vi.fn(async () => {}),
+    setDocumentDirectory: vi.fn(async (_directory: string) => {}),
     close: vi.fn(),
     list: vi.fn(async () => ["listed"]),
     get: vi.fn(async (id: string) => ({ got: id })),
@@ -357,26 +362,43 @@ describe("documents folder", () => {
     expect(await invoke("documents:choose")).toBeNull();
   });
 
-  it("restores the old folder when the setting cannot be saved", async () => {
+  it("keeps the old folder and catalog when the setting cannot be saved", async () => {
     const elsewhere = join(root, "Elsewhere");
     opens(elsewhere);
     process.env.SUITELEAF_SETTINGS = join(root, "missing", "settings.json");
     await expect(invoke("documents:choose")).rejects.toThrow();
     process.env.SUITELEAF_SETTINGS = join(root, "settings.json");
-    expect(mocks.watcher.set.mock.calls.slice(-2).map(([path]) => path)).toEqual([
-      elsewhere,
-      documents,
-    ]);
+    expect(mocks.watcher.set).not.toHaveBeenCalledWith(elsewhere, expect.any(Function));
+    expect(mocks.store.setDocumentDirectory).not.toHaveBeenCalledWith(elsewhere);
     expect(await invoke("documents:get")).toBe(documents);
   });
 
-  it("switches to a chosen folder and saves it in settings", async () => {
+  it("publishes the new folder and clears the catalog before its background scan finishes", async () => {
     const chosen = join(root, "Chosen");
+    let finish = () => {};
+    mocks.watcher.set.mockImplementationOnce((_directory, report) => {
+      report?.({ files: 0, folders: 1, total: 2 });
+      return new Promise((resolve) => { finish = resolve; });
+    });
     opens(chosen);
     expect(await invoke("documents:choose")).toBe(chosen);
+    expect(await invoke("documents:get")).toBe(chosen);
+    expect(mocks.store.setDocumentDirectory).toHaveBeenLastCalledWith(chosen);
+    expect(await invoke("documents:scan-status")).toEqual({
+      directory: chosen,
+      progress: { files: 0, folders: 1, total: 2 },
+    });
+    const settings = JSON.parse(await readFile(join(root, "settings.json"), "utf8"));
+    expect(settings).toEqual({ mode: { kind: "single" }, documentsDirectory: chosen });
+    finish();
+    expect(await invoke("documents:scan-status")).toMatchObject({ directory: chosen, progress: null });
+    documents = chosen;
+  });
+
+  it("reports progress when rebuilding the switched directory", async () => {
     mocks.watcher.set.mockClear();
     await invoke("documents:rescan");
-    expect(mocks.watcher.set).toHaveBeenCalledWith(chosen, expect.any(Function), {
+    expect(mocks.watcher.set).toHaveBeenCalledWith(documents, expect.any(Function), {
       rebuild: true,
     });
     expect(win().webContents.sent).toContainEqual(["documents:scan", { files: 0, folders: 0 }]);
@@ -384,9 +406,6 @@ describe("documents folder", () => {
       "documents:scan",
       { files: 1, folders: 1, total: 1 },
     ]);
-    const settings = JSON.parse(await readFile(join(root, "settings.json"), "utf8"));
-    expect(settings).toEqual({ mode: { kind: "single" }, documentsDirectory: chosen });
-    documents = chosen;
   });
 });
 
@@ -403,6 +422,8 @@ describe("folders", () => {
   });
 
   it("refuses paths that leave the folder and bad folder names", async () => {
+    await expect(invoke("folders:trash", "")).rejects.toThrow("Choose a folder to trash.");
+    await expect(invoke("folders:export-selection", [""], [])).rejects.toThrow("Choose a folder to download.");
     for (const folder of ["../x", "a/./b", ".hidden", "a\\b", 3])
       await expect(invoke("folders:create", folder, "x")).rejects.toThrow("Invalid folder.");
     for (const [name, message] of [

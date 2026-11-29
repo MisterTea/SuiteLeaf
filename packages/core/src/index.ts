@@ -398,6 +398,11 @@ export interface AndroidUpdaterBridge {
   getAvailable(): AndroidUpdateInfo | null;
   onAvailable(callback: (update: AndroidUpdateInfo | null) => void): () => void;
 }
+export interface DocumentScanStatus {
+  directory: string;
+  progress: DocumentScanProgress | null;
+  error?: string;
+}
 export interface DesktopBridge {
   /** Which host runtime provides this bridge. Missing means Electron desktop. */
   platform?: "desktop" | "android";
@@ -411,10 +416,13 @@ export interface DesktopBridge {
   /** Change local Trash metadata and return the IDs whose status changed. */
   setTrashed?(ids: string[], trashed: boolean): Promise<string[]>;
   getDocumentsDirectory?(): Promise<string>;
+  /** Resolves when the new directory is active and indexing has started. */
   chooseDocumentsDirectory?(): Promise<string | null>;
   /** Read the current document directory again and drop library entries from other folders. */
   rescanDocumentsDirectory?(): Promise<void>;
-  /** Fired while a newly chosen document directory is being scanned. */
+  getDocumentScanStatus?(): Promise<DocumentScanStatus | null>;
+  onDocumentScanStatus?(callback: (status: DocumentScanStatus | null) => void): () => void;
+  /** Progress updates for a host's document scan. */
   onDocumentScan?(callback: (progress: DocumentScanProgress) => void): () => void;
   onFilesChanged?(callback: () => void): () => void;
   /**
@@ -434,7 +442,9 @@ export interface DesktopBridge {
   get(id: string): Promise<FileRecord | undefined>;
   save(record: FileRecord): Promise<FileRecord>;
   remove(id: string): Promise<void>;
-  open(): Promise<FileRecord | null>;
+  /** Android reports selection before it starts reading the selected file. */
+  open(options?: { signal?: AbortSignal; onSelected?: () => void }): Promise<FileRecord | null>;
+  openRecent?(id: string, signal: AbortSignal): Promise<FileRecord | undefined>;
   saveAs(record: FileRecord): Promise<FileRecord | null>;
   reload(id: string): Promise<FileRecord | undefined>;
   /** Where the person saved the export, or null if they cancelled the dialog. */

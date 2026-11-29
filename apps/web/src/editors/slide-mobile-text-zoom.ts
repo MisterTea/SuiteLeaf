@@ -38,63 +38,91 @@ export function useSlideMobileTextZoom(
   stageRef: RefObject<HTMLDivElement | null>,
   slide: Slide | undefined,
   focusedBox: string | null,
-  deckWidth: number,
   readOnly: boolean,
 ) {
   const element = slide?.elements.find((box) => box.id === focusedBox);
-  const { id, type, x = 0, y = 0, width: boxWidth = 0, height: boxHeight = 0 } = element ?? {};
+  const { id, type, x, y, width, height, rotation } = element ?? {};
   useLayoutEffect(() => {
     const stage = stageRef.current;
-    const canvas = stage?.querySelector<HTMLElement>(".slide-canvas");
-    if (!stage || !canvas || !id || type !== "text" || readOnly) return;
-    const savedStyle = canvas.getAttribute("style");
-    const scrollLeft = stage.scrollLeft;
-    const scrollTop = stage.scrollTop;
-    const baseWidth = canvas.getBoundingClientRect().width || stage.clientWidth;
+    if (!stage || !id || type !== "text" || readOnly) return;
+    const canvas = stage.querySelector<HTMLElement>(".slide-canvas");
+    const fitLayer = canvas?.querySelector<HTMLElement>(".slide-canvas-fit");
+    const box = Array.from(fitLayer?.querySelectorAll<HTMLElement>(".slide-text[data-element-id]") ?? [])
+      .find((node) => node.dataset.elementId === id);
+    if (!canvas || !fitLayer || !box) return;
+    const viewport = window.visualViewport;
+    const coarsePointer = window.matchMedia?.("(pointer: coarse)");
+    let savedScroll: { left: number; top: number } | undefined;
+    let frame = 0;
+
+    const restore = () => {
+      if (!savedScroll) return;
+      delete stage.dataset.textZoom;
+      stage.style.removeProperty("--slide-text-zoom-width");
+      stage.style.removeProperty("--slide-text-zoom-left");
+      stage.style.removeProperty("--slide-text-zoom-top");
+      stage.scrollLeft = savedScroll.left;
+      stage.scrollTop = savedScroll.top;
+      savedScroll = undefined;
+    };
 
     const fit = () => {
-      if (window.innerWidth > 700 || !stage.clientWidth) return;
-      const normalWidth = baseWidth;
-      if (!normalWidth) return;
-      const available = Math.max(1, stage.clientWidth - 32);
-      const width = Math.max(normalWidth, Math.min(normalWidth * 3, (available * deckWidth) / Math.max(1, boxWidth)));
-
-      canvas.style.transition = "width 0.22s cubic-bezier(0.16, 1, 0.3, 1), margin 0.22s cubic-bezier(0.16, 1, 0.3, 1)";
-      canvas.style.width = `${width}px`;
-      canvas.style.maxWidth = "none";
-      canvas.style.alignSelf = "flex-start";
-      canvas.style.margin = "0";
-
-      const scale = width / deckWidth;
-      const fitLayer = canvas.querySelector<HTMLElement>(".slide-canvas-fit");
-      if (fitLayer) fitLayer.style.setProperty("--canvas-fit", String(scale));
-      const targetScrollLeft = Math.max(0, (x + boxWidth / 2) * scale - stage.clientWidth / 2);
-      const targetScrollTop = Math.max(0, y * scale - Math.max(16, (stage.clientHeight - boxHeight * scale) / 2));
-
-      if (typeof stage.scrollTo === "function") {
-        stage.scrollTo({ left: targetScrollLeft, top: targetScrollTop, behavior: "smooth" });
-      } else {
-        stage.scrollLeft = targetScrollLeft;
-        stage.scrollTop = targetScrollTop;
+      if (window.innerWidth > 700 && !coarsePointer?.matches) {
+        restore();
+        return;
       }
+
+      const stageRect = stage.getBoundingClientRect();
+      const viewportLeft = viewport?.offsetLeft ?? 0;
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const left = Math.max(stageRect.left, viewportLeft);
+      const top = Math.max(stageRect.top, viewportTop);
+      const right = Math.min(stageRect.right, viewportLeft + (viewport?.width ?? window.innerWidth));
+      const bottom = Math.min(stageRect.bottom, viewportTop + (viewport?.height ?? window.innerHeight));
+      const availableWidth = right - left;
+      const availableHeight = bottom - top;
+      const boxRect = box.getBoundingClientRect();
+      if (availableWidth <= 0 || availableHeight <= 0 || !boxRect.width || !boxRect.height) return;
+
+      const gutter = Math.min(16, availableWidth / 8, availableHeight / 8);
+      const scale = Math.min(
+        (availableWidth - 2 * gutter) / boxRect.width,
+        (availableHeight - 2 * gutter) / boxRect.height,
+      );
+      const canvasWidth = canvas.getBoundingClientRect().width;
+      const contentWidth = fitLayer.getBoundingClientRect().width;
+      const nextWidth = canvasWidth + contentWidth * (scale - 1);
+      if (Math.abs(nextWidth - canvasWidth) > 0.5 || !savedScroll) {
+        stage.style.setProperty("--slide-text-zoom-width", `${nextWidth}px`);
+      }
+      if (!savedScroll) savedScroll = { left: stage.scrollLeft, top: stage.scrollTop };
+      stage.dataset.textZoom = "true";
+
+      // Position the canvas directly so boxes near either slide edge can still be centered.
+      const canvasRect = canvas.getBoundingClientRect();
+      const fittedBox = box.getBoundingClientRect();
+      const boxCenterX = fittedBox.left + fittedBox.width / 2 - canvasRect.left;
+      const boxCenterY = fittedBox.top + fittedBox.height / 2 - canvasRect.top;
+      stage.style.setProperty("--slide-text-zoom-left", `${(left + right) / 2 - stageRect.left - stage.clientLeft - boxCenterX}px`);
+      stage.style.setProperty("--slide-text-zoom-top", `${(top + bottom) / 2 - stageRect.top - stage.clientTop - boxCenterY}px`);
+    };
+    const scheduleFit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
     };
     fit();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
     observer?.observe(stage);
-    window.addEventListener("resize", fit);
-    window.visualViewport?.addEventListener("resize", fit);
+    window.addEventListener("resize", scheduleFit);
+    viewport?.addEventListener("resize", scheduleFit);
+    viewport?.addEventListener("scroll", scheduleFit);
     return () => {
       observer?.disconnect();
-      window.removeEventListener("resize", fit);
-      window.visualViewport?.removeEventListener("resize", fit);
-      if (savedStyle === null) canvas.removeAttribute("style");
-      else canvas.setAttribute("style", savedStyle);
-      if (typeof stage.scrollTo === "function") {
-        stage.scrollTo({ left: scrollLeft, top: scrollTop, behavior: "smooth" });
-      } else {
-        stage.scrollLeft = scrollLeft;
-        stage.scrollTop = scrollTop;
-      }
+      window.removeEventListener("resize", scheduleFit);
+      viewport?.removeEventListener("resize", scheduleFit);
+      viewport?.removeEventListener("scroll", scheduleFit);
+      cancelAnimationFrame(frame);
+      restore();
     };
-  }, [stageRef, slide?.id, id, type, x, y, boxWidth, boxHeight, deckWidth, readOnly]);
+  }, [stageRef, slide?.id, id, type, x, y, width, height, rotation, readOnly]);
 }

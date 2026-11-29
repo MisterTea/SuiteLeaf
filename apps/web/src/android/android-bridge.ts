@@ -1,16 +1,21 @@
 import {
+  isNativeName,
   kindFromName,
+  mimeFor,
+  nativeFilename,
   parseFileBytes,
+  serializeFileBytes,
   type AppMode,
   type DesktopBridge,
   type DocumentScanProgress,
   type FileRecord,
-  type GoogleDriveStatus,
 } from "@suiteleaf/core";
+import { importFile } from "../imports";
+import { openNotices } from "../same-file";
 import { createAndroidAiBridge } from "./android-ai-bridge";
 import { AndroidFileStore } from "./android-store";
 import { createAndroidUpdaterBridge } from "./android-updater";
-import { GDRIVE_SCOPE, GoogleDriveApiClient } from "./gdrive-api";
+import { GoogleDriveApiClient } from "./gdrive-api";
 import { GoogleDriveFsAdapter } from "./gdrive-fs-adapter";
 import {
   getAndroidNativePlugin,
@@ -46,90 +51,83 @@ export function createAndroidBridge(
     updaterPlugin?: AndroidUpdaterNativePlugin | null;
   },
 ): DesktopBridge {
-  let cachedToken: string | null = null;
   const filesChangedListeners = new Set<() => void>();
   const scanListeners = new Set<(progress: DocumentScanProgress) => void>();
-  const statusListeners = new Set<(status: GoogleDriveStatus) => void>();
 
+  // Local IndexedDB store for recent files and offline drafts; external files
+  // are read and written directly via Android SAF content:// URIs.
   const api = new GoogleDriveApiClient({
     fetchImpl: options?.fetchImpl,
-    getAccessToken: async (forceRefresh = false) => {
-      if (cachedToken && !forceRefresh) return cachedToken;
-      const auth = await plugin.authorizeGoogleDrive({
-        forceRefresh,
-        scope: GDRIVE_SCOPE,
-      });
-      cachedToken = auth.accessToken;
-      return auth.accessToken;
+    getAccessToken: async () => {
+      throw new Error("Google Drive sync is handled through the Android file picker.");
     },
   });
-
   const fs = new GoogleDriveFsAdapter(api);
   const store = new AndroidFileStore({
     fs,
     dbName: options?.dbName,
-    isOnline: options?.isOnline,
+    isOnline: () => false,
     onFilesChanged: () => filesChangedListeners.forEach((cb) => cb()),
     onScanProgress: (progress) => scanListeners.forEach((cb) => cb(progress)),
-    onStatusChanged: (status) => statusListeners.forEach((cb) => cb(status)),
   });
-
-  const triggerSync = () => {
-    void store.syncNow().catch(() => {
-      // Errors are surfaced via GoogleDriveStatus.error.
-    });
-  };
 
   const updaterNative = options?.updaterPlugin ?? getAndroidUpdaterNativePlugin();
   const updater = updaterNative ? createAndroidUpdaterBridge(updaterNative) : undefined;
 
   if (typeof window !== "undefined") {
-    window.addEventListener("online", triggerSync);
-    const poll = setInterval(() => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") {
-        triggerSync();
-      }
-    }, 30_000);
     void plugin.addListener("appResumed", () => {
-      triggerSync();
       void updater?.checkAutomatically();
     });
-    void store.init().then(() => triggerSync());
-    void poll;
+    void store.init();
   }
 
   const ai = createAndroidAiBridge(plugin);
+
+  async function readDocument(uri: string, signal?: AbortSignal) {
+    if (!signal) return plugin.readDocumentUri({ uri });
+    signal.throwIfAborted();
+    const requestId = crypto.randomUUID();
+    let cancel!: () => void;
+    try {
+      return await new Promise<Awaited<ReturnType<typeof plugin.readDocumentUri>>>((resolve, reject) => {
+        cancel = () => {
+          void plugin.cancelDocumentRead({ requestId }).catch(() => {});
+          reject(signal.reason);
+        };
+        signal.addEventListener("abort", cancel, { once: true });
+        plugin.readDocumentUri({ uri, requestId }).then(resolve, reject);
+      });
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+
+  const refreshLinkedUri = async (
+    record: FileRecord | undefined,
+    signal?: AbortSignal,
+  ): Promise<FileRecord | undefined> => {
+    signal?.throwIfAborted();
+    if (!record?.path?.startsWith("content://")) return record;
+    try {
+      const fresh = await readDocument(record.path, signal);
+      signal?.throwIfAborted();
+      const bytes = base64ToBytes(fresh.base64);
+      const parsed = await parseFileBytes(bytes, kindFromName(fresh.name ?? nativeFilename(record.file)));
+      const merged = { ...parsed, id: record.file.id };
+      return await store.save({ ...record, file: merged, path: record.path }, signal);
+    } catch {
+      signal?.throwIfAborted();
+      if (signal) openNotices.set(record.file.id, "Could not refresh the linked file. Opened the saved copy.");
+      return record;
+    }
+  };
 
   return {
     platform: "android",
     ai,
     updater,
-    googleDrive: {
-      status: () => store.getStatus(),
-      async signIn(): Promise<GoogleDriveStatus> {
-        const auth = await plugin.authorizeGoogleDrive({
-          forceRefresh: true,
-          scope: GDRIVE_SCOPE,
-        });
-        cachedToken = auth.accessToken;
-        await store.setConnection(true, auth.email);
-        await store.syncNow();
-        return store.getStatus();
-      },
-      async signOut(): Promise<void> {
-        cachedToken = null;
-        await plugin.revokeGoogleDrive().catch(() => {});
-        await store.setConnection(false);
-      },
-      onStatus(callback) {
-        statusListeners.add(callback);
-        return () => void statusListeners.delete(callback);
-      },
-    },
-    getDocumentsDirectory: async () => store.getDocumentsDirectory(),
-    rescanDocumentsDirectory: async () => {
-      await store.syncNow();
-    },
+    getDocumentsDirectory: async () => "Files on device & Google Drive",
+    rescanDocumentsDirectory: async () => {},
     onDocumentScan(callback) {
       scanListeners.add(callback);
       return () => void scanListeners.delete(callback);
@@ -139,10 +137,21 @@ export function createAndroidBridge(
       return () => void filesChangedListeners.delete(callback);
     },
     list: () => store.list(),
-    get: (id) => store.get(id),
-    save: (record) => store.save(record),
+    get: async (id) => refreshLinkedUri(await store.get(id)),
+    openRecent: async (id, signal) => refreshLinkedUri(await store.get(id), signal),
+    save: async (record) => {
+      const saved = await store.save(record);
+      if (record.path?.startsWith("content://") && plugin.writeDocumentUri) {
+        const bytes = await serializeFileBytes(record.file);
+        await plugin.writeDocumentUri({
+          uri: record.path,
+          base64: bytesToBase64(bytes),
+        });
+      }
+      return { ...saved, path: record.path ?? saved.path };
+    },
     remove: (id) => store.remove(id),
-    reload: (id) => store.reload(id),
+    reload: async (id) => refreshLinkedUri(await store.reload(id)),
     setTrashed: (ids, trashed) => store.setTrashed(ids, trashed),
     listFolders: () => store.listFolders(),
     createFolder: (parent, name) => store.createFolder(parent, name),
@@ -150,14 +159,49 @@ export function createAndroidBridge(
     moveFolder: (folder, parent) => store.moveFolder(folder, parent),
     trashFolder: (folder) => store.trashFolder(folder),
     moveFile: (id, folder) => store.moveFile(id, folder),
-    async open(): Promise<FileRecord | null> {
+    async open({ signal, onSelected } = {}): Promise<FileRecord | null> {
+      signal?.throwIfAborted();
       const picked = await plugin.openDocument();
-      if (picked.canceled || !picked.base64 || !picked.name) return null;
-      const bytes = base64ToBytes(picked.base64);
-      const file = await parseFileBytes(bytes, kindFromName(picked.name));
-      return store.save({ file });
+      signal?.throwIfAborted();
+      if (picked.canceled) return null;
+      if (!picked.uri) throw new Error("The file picker did not return a file.");
+      onSelected?.();
+      const { base64, mimeType, name = "document.sldoc" } = await readDocument(picked.uri, signal);
+      signal?.throwIfAborted();
+      const bytes = base64ToBytes(base64);
+      const upload = new File([bytes.buffer as ArrayBuffer], name, {
+        type: mimeType || "application/octet-stream",
+      });
+      const imported = await importFile(upload, undefined, undefined, {
+        shouldStop: () => signal?.aborted === true,
+      });
+      if (!imported) return null;
+      const canWriteBack = Boolean(
+        picked.uri?.startsWith("content://") &&
+          picked.writable !== false &&
+          isNativeName(name),
+      );
+      // Reuse existing recent entry if the user reopened the same SAF URI.
+      const existing = canWriteBack
+        ? (await store.list()).find((r) => r.path === picked.uri)
+        : undefined;
+      const file = existing ? { ...imported, id: existing.file.id } : imported;
+      return store.save({
+        file,
+        path: canWriteBack ? picked.uri : undefined,
+      }, signal);
     },
     async saveAs(record: FileRecord): Promise<FileRecord | null> {
+      const bytes = await serializeFileBytes(record.file);
+      const res = await plugin.exportDocument({
+        name: nativeFilename(record.file),
+        mimeType: mimeFor(record.file.kind),
+        base64: bytesToBase64(bytes),
+      });
+      if (res.canceled) return null;
+      if (res.uri?.startsWith("content://")) {
+        return store.save({ ...record, path: res.uri });
+      }
       return store.saveAsCopy(record);
     },
     async exportFile(name: string, content: string | Uint8Array): Promise<string | null> {

@@ -377,6 +377,41 @@ export class FileStore {
       }
     }
   }
+  /** Reset the disk catalog on a root change while preserving documents held in SQLite. */
+  async setDocumentDirectory(directory: string) {
+    await this.transaction(async () => {
+      const root = resolve(directory);
+      const current = this.database
+        .prepare("SELECT value FROM metadata WHERE key = 'documents-directory'")
+        .get()?.value;
+      if (current === root) return;
+      const switching = typeof current === "string";
+      const remove = switching
+        ? [...this.records].filter(([, record]) => onDisk(record) && !record.drive)
+        : [];
+      this.database.exec("BEGIN IMMEDIATE");
+      try {
+        if (switching) {
+          const deleteRecord = this.database.prepare("DELETE FROM records WHERE id = ?");
+          for (const [id] of remove) deleteRecord.run(id);
+          this.database.exec("DELETE FROM scanned_files; DELETE FROM dismissed");
+        }
+        this.database
+          .prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES ('documents-directory', ?)")
+          .run(root);
+        this.database.exec("COMMIT");
+      } catch (error) {
+        this.database.exec("ROLLBACK");
+        throw error;
+      }
+      if (switching) {
+        for (const [id] of remove) this.records.delete(id);
+        this.scanned.clear();
+        this.dismissed.clear();
+        this.folders = [];
+      }
+    });
+  }
   /**
    * Reconcile a complete directory snapshot without overwriting recovery drafts.
    * `onProgress` is for a folder change: list the tree first, then read each document.
@@ -385,9 +420,11 @@ export class FileStore {
     directory: string,
     previousDirectory?: string,
     onProgress?: (progress: DocumentScanProgress) => void,
-    options?: { rebuild?: boolean },
+    options?: { rebuild?: boolean; signal?: AbortSignal },
   ) {
     return this.transaction(async () => {
+      const signal = options?.signal;
+      signal?.throwIfAborted();
       const root = resolve(directory);
       const rebuild = options?.rebuild === true;
       const seen = new Set<string>();
@@ -400,7 +437,9 @@ export class FileStore {
       if (onProgress) report({ files: 0, folders: 0 });
       const visit = async (folder: string) => {
         if (onProgress) report({ files: files.length, folders: dirs.length + 1 });
-        for (const entry of await readdir(folder, { withFileTypes: true })) {
+        const entries = await readdir(folder, { withFileTypes: true });
+        signal?.throwIfAborted();
+        for (const entry of entries) {
           if (entry.name.startsWith(".")) continue;
           const path = resolve(folder, entry.name);
           if (entry.isDirectory()) {
@@ -414,6 +453,7 @@ export class FileStore {
       };
       // Do not prune anything unless the directory could be read completely.
       await visit(root);
+      signal?.throwIfAborted();
       const folders = dirs.length + 1;
       if (onProgress) report({ files: 0, folders, total: files.length });
       for (const path of files) {
@@ -424,7 +464,7 @@ export class FileStore {
           if (cached?.signature === signature) {
             found.set(path, cached);
           } else {
-            const item = await readCatalogFile(path);
+            const item = await readCatalogFile(path, signal);
             // Never cache a partial read while a cloud client is replacing bytes.
             if ((await fileSignature(path)) === signature) {
               cache.set(path, { ...item, signature });
@@ -435,6 +475,7 @@ export class FileStore {
           cache.delete(path);
           // Partial cloud downloads and corrupt files are retried on the next scan.
         }
+        signal?.throwIfAborted();
         if (onProgress)
           report({ files: seen.size, folders, total: files.length });
       }

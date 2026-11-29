@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,11 +25,15 @@ import type { AndroidUpdateInfo, DesktopBridge, GoogleDriveStatus } from "../../
 import { SettingsPage } from "../../apps/web/src/document-settings";
 import { AndroidUpdateBanner, GoogleDriveBanner } from "../../apps/web/src/home/home-parts";
 import { AssistantSettings, assistantWhere } from "../../apps/web/src/ai/assistant-settings";
+import { readAiPreferences, reloadAiPreferences } from "../../apps/web/src/ai/preferences";
 import { ModeContext } from "../../apps/web/src/mode";
 
 afterEach(() => {
   cleanup();
   delete window.suiteleaf;
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  reloadAiPreferences();
 });
 
 describe("Android Single-Node Settings & Companion UI", () => {
@@ -192,4 +196,38 @@ describe("Android Single-Node Settings & Companion UI", () => {
     await user.click(screen.getByRole("button", { name: "Update to v0.2.0" }));
     expect(install).toHaveBeenCalledTimes(1);
   });
+});
+
+it("defaults to AiCore and checks availability without starting a model download", async () => {
+  const getDocumentsDirectory = vi.fn(async () => "/documents");
+  window.suiteleaf = { platform: "android", getDocumentsDirectory } as DesktopBridge;
+  const aicoreStatus = vi.fn()
+    .mockResolvedValueOnce({ state: "idle", message: "AiCore is ready to download." })
+    .mockResolvedValue({ state: "ready" });
+  const aicoreLoad = vi.fn();
+  vi.stubGlobal("Capacitor", {
+    isNativePlatform: () => true,
+    getPlatform: () => "android",
+    Plugins: { SuiteLeafAndroid: { aicoreStatus, aicoreLoad } },
+  });
+
+  render(<MemoryRouter><SettingsPage /></MemoryRouter>);
+
+  expect(screen.queryByRole("heading", { name: "Server" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Document directory" })).toBeNull();
+  expect(getDocumentsDirectory).not.toHaveBeenCalled();
+  const provider = screen.getByRole<HTMLSelectElement>("combobox", { name: "AI Provider" });
+  expect(provider.value).toBe("aicore");
+  await screen.findByText("AiCore is ready to download.");
+  fireEvent.click(screen.getByRole("button", { name: "Check availability" }));
+  await screen.findByText("AiCore FULL is ready.");
+  expect(aicoreStatus).toHaveBeenCalledTimes(2);
+  expect(aicoreLoad).not.toHaveBeenCalled();
+
+  fireEvent.change(provider, { target: { value: "remote" } });
+  expect(readAiPreferences().place).toBe("remote");
+  expect(screen.getByLabelText("Endpoint")).toBeTruthy();
+  fireEvent.change(provider, { target: { value: "aicore" } });
+  await waitFor(() => expect(aicoreStatus).toHaveBeenCalledTimes(3));
+  expect(readAiPreferences().place).toBe("server");
 });

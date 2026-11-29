@@ -108,7 +108,7 @@ export function useElementDrag(
   };
 
   const onElementPointerDown = (e: React.PointerEvent, elementId: string, handle?: ResizeHandle) => {
-    if (e.pointerType !== "touch" || window.innerWidth > 700) return;
+    if (e.pointerType !== "touch" || !e.isPrimary || window.innerWidth > 700) return;
     if (!handle && editingRef.current === elementId) return;
     e.preventDefault();
     state.ignoreCanvasClick.current = true;
@@ -128,7 +128,7 @@ export function useElementDrag(
     touchPress.current = null;
     const el = activeSlide.elements.find((item) => item.id === press.elementId);
     const moved = press.moved || Math.hypot(e.clientX - press.startX, e.clientY - press.startY) >= 8;
-    if (moved || dragMoved.current || press.handle || !el) {
+    if (moved || stageRef.current?.dataset.pinching || dragMoved.current || press.handle || !el) {
       lastTouchTap.current = null;
       return;
     }
@@ -303,13 +303,13 @@ export function useElementDrag(
     window.addEventListener("mouseup", onMouseUp);
     const onPointerMove = (e: PointerEvent) => {
       const press = touchPress.current;
-      if (press?.id !== e.pointerId) return;
+      if (press?.id !== e.pointerId || stageRef.current?.dataset.pinching) return;
       if (Math.hypot(e.clientX - press.startX, e.clientY - press.startY) >= 8)
         press.moved = true;
       onMouseMove(e);
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") return;
+      if (e.pointerType !== "touch" || !e.isPrimary) return;
       touchPress.current = null;
       onMouseUp();
     };

@@ -280,3 +280,40 @@ test("an empty title hint disappears in edit mode and the caret stays on the fir
   await expect(restored).toHaveAttribute("data-empty", "false");
   expect(await restored.evaluate(node => getComputedStyle(node, "::before").content)).toBe("none");
 });
+
+test("Android landscape keyboard leaves only slide text formatting above the canvas", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 420 });
+  await open(page, deck([{ id: "landscape", runs: [{ text: "Slide text" }] }]));
+
+  const title = page.getByRole("textbox", { name: "File title" });
+  const menus = page.getByRole("menubar", { name: "Main menu" });
+  const slideToolbar = page.locator(".slides-toolbar:not(.slide-text-toolbar)");
+  const formattingToolbar = page.locator(".slide-text-toolbar");
+  const box = page.locator('.slide-canvas [data-element-id="landscape"]');
+  await box.locator(".element-editor").click();
+  await expect(formattingToolbar).toBeVisible();
+  await box.locator(".element-editor").dblclick();
+  const editor = box.locator('[contenteditable="true"]');
+  await expect(editor).toBeFocused();
+  await expect(title).toBeVisible();
+  await expect(menus).toBeVisible();
+  await expect(slideToolbar).toBeVisible();
+
+  // Android reports IME visibility separately from the WebView resize.
+  await page.evaluate(() => document.documentElement.setAttribute("data-android-landscape-keyboard", ""));
+  await page.setViewportSize({ width: 900, height: 170 });
+  await expect(title).toBeHidden();
+  await expect(menus).toBeHidden();
+  await expect(slideToolbar).toBeHidden();
+  await expect(formattingToolbar).toBeVisible();
+  await expect(editor).toBeInViewport();
+  await expect(editor).toBeFocused();
+  await page.keyboard.type(" edited");
+  await expect(editor).toContainText("edited");
+
+  await page.evaluate(() => document.documentElement.removeAttribute("data-android-landscape-keyboard"));
+  await page.setViewportSize({ width: 900, height: 420 });
+  await expect(title).toBeVisible();
+  await expect(menus).toBeVisible();
+  await expect(slideToolbar).toBeVisible();
+});

@@ -70,7 +70,18 @@ const browserStorage: StorageAdapter = {
     return record;
   },
 };
-export const storage: StorageAdapter = (typeof window !== "undefined" ? window.suiteleaf : undefined) ?? browserStorage;
+function activeStorage(): StorageAdapter {
+  return (typeof window !== "undefined" ? window.suiteleaf : undefined) ?? browserStorage;
+}
+export const storage: StorageAdapter = {
+  list: () => activeStorage().list(),
+  get: (id) => activeStorage().get(id),
+  reload: (id) => activeStorage().reload(id),
+  save: (record) => activeStorage().save(record),
+  remove: (id) => activeStorage().remove(id),
+  open: () => activeStorage().open(),
+  saveAs: (record) => activeStorage().saveAs(record),
+};
 /**
  * Export a file: a download in the browser (resolves to undefined); on the
  * desktop, the saved path, or null if the person cancelled the save dialog.

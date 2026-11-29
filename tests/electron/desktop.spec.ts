@@ -4,6 +4,66 @@ import { readNativeFile } from "../read-native-file";
 import { createFile, serializeFile } from "../../packages/core/src";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+
+test("switches document directories and finishes scanning after Back", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "suiteleaf-electron-switch-folder-"));
+  const library = join(dir, "library");
+  const previous = join(library, "SuiteLeaf");
+  const next = join(dir, "New library");
+  await mkdir(previous, { recursive: true });
+  await mkdir(next);
+  await writeFile(join(previous, "old.sldoc"), serializeFile(createFile("doc", "Old folder document")));
+  await writeFile(join(next, "new.sldoc"), serializeFile(createFile("doc", "New folder document")));
+  const app = await electron.launch({
+    executablePath: process.env.SUITELEAF_PACKAGED_EXECUTABLE,
+    args: process.env.SUITELEAF_PACKAGED_EXECUTABLE
+      ? []
+      : [resolve("apps/desktop/out/main/index.js")],
+    env: { ...process.env, SUITELEAF_TEST_DATA: library },
+  });
+  try {
+    const page = await app.firstWindow();
+    await expect(page.getByRole("link", { name: "Old folder document" })).toBeVisible();
+    await app.evaluate(({ dialog, ipcMain }, directory) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+      const modules = process.getBuiltinModule("node:module") as typeof import("node:module");
+      const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+      const readdir = fs.readdir;
+      let resume!: () => void;
+      const paused = new Promise<void>((resolve) => { resume = resolve; });
+      const intercepted = async (path: string, ...args: unknown[]) => {
+        if (path === directory) await paused;
+        return Reflect.apply(readdir, fs, [path, ...args]);
+      };
+      fs.readdir = intercepted as typeof readdir;
+      modules.syncBuiltinESMExports();
+      ipcMain.once("test:resume-documents-scan", () => {
+        fs.readdir = readdir;
+        modules.syncBuiltinESMExports();
+        resume();
+      });
+    }, next);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Choose folder…" }).click();
+    await expect(page.getByText(next, { exact: true })).toBeVisible();
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    await page.getByRole("button", { name: "Back to files" }).click();
+    await expect(page.getByRole("button", { name: "New", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Old folder document" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "New folder document" })).toHaveCount(0);
+    await app.evaluate(({ ipcMain }) => { ipcMain.emit("test:resume-documents-scan"); });
+    await expect(page.getByRole("link", { name: "New folder document" })).toBeVisible();
+    expect(await readNativeFile(join(previous, "old.sldoc"))).toMatchObject({ title: "Old folder document" });
+  } finally {
+    await app.evaluate(({ BrowserWindow, ipcMain }) => {
+      ipcMain.emit("test:resume-documents-scan");
+      for (const window of BrowserWindow.getAllWindows()) window.destroy();
+    }).catch(() => {});
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("native Save As → autosave → external conflict → recovery → reopening", async () => {
   const dir = await mkdtemp(join(tmpdir(), "suiteleaf-electron-"));
   const path = join(dir, "notes.suiteleaf");

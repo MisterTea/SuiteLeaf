@@ -16,10 +16,14 @@
   border-bottom: 1px solid var(--border);
   background: var(--sidebar-bg);
 }
-.cluster-menubar-nav {
+.cluster-menubar-nav,
+.cluster-menubar-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.cluster-menubar-actions {
+  margin-left: auto;
 }
 .cluster-menubar .mail-link {
   margin: 0;
@@ -32,7 +36,6 @@
 }
 .cluster-menubar .account-chip {
   margin-top: 0;
-  margin-left: auto;
   padding: 4px 8px;
   gap: 8px;
 }
@@ -136,9 +139,6 @@
   align-items: stretch;
   gap: 12px;
 }
-.sidebar-foot .sidebar-icon-button {
-  align-self: flex-end;
-}
 .local-note {
   font-size: 12px;
   color: #5e6d62;
@@ -178,12 +178,14 @@
   border-radius: 8px;
   padding: 4px 13px;
   width: min(470px, 70%);
+  min-width: 0;
   color: var(--text-secondary);
 }
 .search input {
   background: transparent;
   border: 0;
   width: 100%;
+  min-width: 0;
   padding: 9px 0;
   color: var(--text-primary);
 }

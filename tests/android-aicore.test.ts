@@ -26,11 +26,12 @@ import type {
   SuiteLeafAndroidNativePlugin,
 } from "../apps/web/src/android/native-plugin";
 import { formatFor } from "../apps/web/src/ai/chat-format";
-import { formatModelId, localModel } from "../apps/web/src/ai/backend";
+import { formatModelId, localModel, setAiRuntime } from "../apps/web/src/ai/backend";
 import { reloadAiPreferences } from "../apps/web/src/ai/preferences";
 
 afterEach(() => {
   delete window.suiteleaf;
+  setAiRuntime({});
   localStorage.clear();
   reloadAiPreferences();
 });
@@ -74,6 +75,11 @@ describe("Android AICore (ModelPreference.FULL) AI bridge & backend", () => {
     expect(status.backend).toBe("aicore");
     expect(status.modelId).toBe("aicore-full");
     expect(plugin.aicoreLoad).toHaveBeenCalledTimes(1);
+
+    setAiRuntime({ serverUrl: "https://suiteleaf.example.com" });
+    expect(formatModelId()).toBe(AICORE_MODEL_ID);
+    expect((await localModel().load()).backend).toBe("aicore");
+    expect(plugin.aicoreLoad).toHaveBeenCalledTimes(2);
   });
 
   it("streams tokens from AICore and supports stop sequences and abort", async () => {

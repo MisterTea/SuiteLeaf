@@ -73,12 +73,12 @@ import {
   NATIVE_EXTENSIONS,
   appModeSchema,
   type AppMode,
-  type DocumentScanProgress,
   type FileRecord,
 } from "@suiteleaf/core";
 import { FileStore, atomicWrite, driveLink } from "./store";
 import { localDataDirectory, migrateLocalData } from "./local-data";
 import { DocumentsDirectory } from "./documents-directory";
+import { DocumentScan } from "./document-scan";
 import {
   buildMarpFile,
   dataUriFor,
@@ -129,36 +129,16 @@ const settingsPath = () =>
   process.env.SUITELEAF_SETTINGS ?? join(localDirectory, "settings.json");
 let documentsDirectory: string;
 let documentsWatcher: DocumentsDirectory;
-/** Keep a long rescan visible without a message per file. */
-const reportDocumentScan = (() => {
-  let last = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let pending: DocumentScanProgress | undefined;
-  const send = (progress: DocumentScanProgress) => {
-    last = Date.now();
-    pending = undefined;
-    broadcast("documents:scan", progress);
-  };
-  return (progress: DocumentScanProgress) => {
-    const immediate =
-      progress.total == null
-        ? progress.files === 0 && progress.folders === 0
-        : progress.files === 0 || progress.files === progress.total;
-    if (immediate || Date.now() - last >= 80) {
-      clearTimeout(timer);
-      timer = undefined;
-      send(progress);
-      return;
-    }
-    pending = progress;
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (pending) send(pending);
-    }, 80);
-    timer.unref?.();
-  };
-})();
+const documentScan = new DocumentScan((status) => {
+  broadcast("documents:scan-status", status);
+  if (status?.progress) broadcast("documents:scan", status.progress);
+});
+let settingsTail: Promise<unknown> = Promise.resolve();
+function changeSettings<T>(change: () => Promise<T>) {
+  const next = settingsTail.then(change, change);
+  settingsTail = next;
+  return next;
+}
 async function readSettings(): Promise<{
   mode?: unknown;
   documentsDirectory?: unknown;
@@ -170,13 +150,19 @@ async function readSettings(): Promise<{
   }
 }
 async function setMode(next: AppMode) {
-  mode = appModeSchema.parse(next);
+  const requested = appModeSchema.parse(next);
   await atomicWrite(
     settingsPath(),
-    JSON.stringify({ ...(await readSettings()), mode }),
+    JSON.stringify({ ...(await readSettings()), mode: requested }),
   );
-  if (mode.kind === "single") await documentsWatcher.set(documentsDirectory);
-  else documentsWatcher.close();
+  mode = requested;
+  documentScan.reset();
+  if (mode.kind === "single") {
+    await store.setDocumentDirectory(documentsDirectory);
+    await documentsWatcher.set(documentsDirectory);
+  } else {
+    documentsWatcher.close();
+  }
   buildMenu();
   if (windowTabs) windowTabs.reloadAll();
   else window?.webContents.reload();
@@ -703,6 +689,7 @@ else {
     documentsWatcher = new DocumentsDirectory(store, () => broadcast("files:changed"));
     if (mode.kind === "single") {
       try {
+        await store.setDocumentDirectory(documentsDirectory);
         await documentsWatcher.set(documentsDirectory);
       } catch {
         /* Settings can choose another folder if this one is unavailable. */
@@ -715,6 +702,9 @@ else {
     });
     registerAppProtocol();
     register("documents:get", () => documentsDirectory);
+    register("documents:scan-status", () =>
+      documentScan.status ?? { directory: documentsDirectory, progress: null },
+    );
     register("documents:choose", async () => {
       if (mode.kind !== "single")
         throw new Error("Document folders are available in single-user mode.");
@@ -725,28 +715,38 @@ else {
       });
       if (result.canceled || !result.filePaths[0]) return null;
       const next = resolve(result.filePaths[0]);
-      await documentsWatcher.set(next, reportDocumentScan);
-      try {
+      return changeSettings(async () => {
+        if (mode.kind !== "single")
+          throw new Error("Document folders are available in single-user mode.");
+        if (next === documentsDirectory) return next;
+        const settings = await readSettings();
         await atomicWrite(
           settingsPath(),
-          JSON.stringify({
-            ...(await readSettings()),
-            documentsDirectory: next,
-          }),
+          JSON.stringify({ ...settings, documentsDirectory: next }),
         );
-      } catch (error) {
-        await documentsWatcher.set(documentsDirectory, reportDocumentScan);
-        throw error;
-      }
-      documentsDirectory = next;
-      return next;
+        documentScan.reset();
+        documentsWatcher.close();
+        try {
+          await store.setDocumentDirectory(next);
+        } catch (error) {
+          await atomicWrite(settingsPath(), JSON.stringify(settings));
+          void documentsWatcher.set(documentsDirectory).catch(() => {});
+          throw error;
+        }
+        documentsDirectory = next;
+        broadcast("files:changed");
+        void documentScan.start(next, (report) => documentsWatcher.set(next, report))
+          .catch(() => { /* The scan status reports failures to Settings. */ });
+        return next;
+      });
     });
     register("documents:rescan", async () => {
+      await settingsTail.catch(() => {});
       if (mode.kind !== "single")
         throw new Error("Document folders are available in single-user mode.");
-      await documentsWatcher.set(documentsDirectory, reportDocumentScan, {
-        rebuild: true,
-      });
+      await documentScan.start(documentsDirectory, (report) =>
+        documentsWatcher.set(documentsDirectory, report, { rebuild: true }),
+      );
     });
     /** A "/"-separated folder path from the app, resolved inside the documents folder. */
     const documentsFolder = (folder: unknown) => {
@@ -786,7 +786,7 @@ else {
     register("folders:list", () =>
       mode.kind === "single" ? store.folderPaths(documentsDirectory) : [],
     );
-    registerFolderSelection(register, store, documentsFolder, documentsDirectory, () => window!);
+    registerFolderSelection(register, store, documentsFolder, () => window!);
     register("folders:create", async (parent, name) =>
       relativeFolder(
         await store.createFolder(documentsFolder(parent), folderName(name)),
@@ -945,7 +945,7 @@ else {
     });
     register("files:reload", (id) => store.reload(id));
     register("mode:get", () => mode);
-    register("mode:set", (next) => setMode(next));
+    register("mode:set", (next) => changeSettings(() => setMode(next)));
     register("auth:window", (url) => {
       if (typeof url !== "string") throw new Error("Invalid sign-in address.");
       return authWindow(url, { parent: window ?? undefined, icon: appIcon });

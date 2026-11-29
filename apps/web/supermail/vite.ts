@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Alias, PluginOption } from "vite";
 
@@ -31,14 +31,25 @@ const routerIndex = slash(resolve(src, "router/index.ts"));
 const routerOverride = slash(resolve(here, "router.ts"));
 
 export function supermailAliases(stub: string): Alias[] {
-  if (!hasSupermail) return [{ find: "@supermail/App", replacement: stub }];
+  const aiCore = {
+    find: /^@supermail\/AiCoreSettings$/,
+    replacement: hasSupermail
+      ? resolve(here, "AiCoreSettingsEmbedded.tsx")
+      : resolve(dirname(stub), "../android/AiCoreAvailability.tsx"),
+  };
+  if (!hasSupermail) return [aiCore, { find: "@supermail/App", replacement: stub }];
   return [
+    aiCore,
     // Embedded entry: provides SuiteMail's router context and styles.
     {
       find: /^@supermail\/App$/,
       replacement: resolve(here, "SuperMailEmbedded.tsx"),
     },
     { find: /^@supermail\//, replacement: `${slash(src)}/` },
+    {
+      find: /^@\/platform$/,
+      replacement: slash(resolve(here, "ai-core-platform.ts")),
+    },
     { find: /^@\//, replacement: `${slash(src)}/` },
     {
       find: /^@tanstack\/react-router$/,

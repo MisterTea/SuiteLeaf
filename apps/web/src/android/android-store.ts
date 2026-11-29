@@ -514,20 +514,26 @@ export class AndroidFileStore {
   }
 
   /** Save locally immediately, then upload to Google Drive (or queue if offline). */
-  async save(input: FileRecord): Promise<FileRecord> {
+  async save(input: FileRecord, signal?: AbortSignal): Promise<FileRecord> {
     await this.init();
     return this.transaction(async () => {
+      signal?.throwIfAborted();
       const file = parseFile(serializeFile(input.file));
       const bytes = await serializeFileBytes(file);
       const localFingerprint = await sha256Hex(bytes);
       const existing = await this.db.records.get(file.id);
       const marks = readLibraryMarks(input);
 
+      const contentUriPath = input.path?.startsWith("content://")
+        ? input.path
+        : !input.path && existing?.path?.startsWith("content://")
+          ? existing.path
+          : undefined;
       const relPath =
         (existing?.path ? relativePathFrom(existing.path) : null) ??
         (input.path ? relativePathFrom(input.path) : null) ??
         nativeFilename(file);
-      const targetVirtualPath = virtualPathFor(relPath);
+      const targetVirtualPath = contentUriPath ?? virtualPathFor(relPath);
 
       const draftRow: AndroidRecordRow = {
         id: file.id,
@@ -545,8 +551,12 @@ export class AndroidFileStore {
         starred: marks.starred ?? existing?.starred,
         trashedAt: marks.trashedAt ?? existing?.trashedAt,
       };
-      await this.db.bodies.put({ id: file.id, bytes });
-      await this.db.records.put(draftRow);
+      await this.db.transaction("rw", this.db.bodies, this.db.records, async () => {
+        signal?.throwIfAborted();
+        await this.db.bodies.put({ id: file.id, bytes });
+        await this.db.records.put(draftRow);
+        signal?.throwIfAborted();
+      });
 
       if (!this.connected || !this.isOnline()) {
         await this.emitStatus();

@@ -5,12 +5,12 @@ export function useSlideMobileSwipe(
   host: RefObject<HTMLDivElement | null>,
   navigate: (direction: -1 | 1) => void,
   readOnly: boolean,
-  { overObjects = false, editingId = null, selectedId = null }: {
-    overObjects?: boolean; editingId?: string | null; selectedId?: string | null;
+  { enabled = true, overObjects = false, editingId = null, selectedId = null }: {
+    enabled?: boolean; overObjects?: boolean; editingId?: string | null; selectedId?: string | null;
   } = {},
 ) {
-  const latest = useRef({ navigate, readOnly, overObjects, editingId, selectedId });
-  latest.current = { navigate, readOnly, overObjects, editingId, selectedId };
+  const latest = useRef({ enabled, navigate, readOnly, overObjects, editingId, selectedId });
+  latest.current = { enabled, navigate, readOnly, overObjects, editingId, selectedId };
   useEffect(() => {
     const node = host.current;
     if (!node) return;
@@ -19,7 +19,7 @@ export function useSlideMobileSwipe(
     const down = (event: PointerEvent) => {
       suppressClick = false;
       if (press) { press = null; return; }
-      if (event.pointerType !== "touch" || window.innerWidth > 700) return;
+      if (!latest.current.enabled || !event.isPrimary || event.pointerType !== "touch" || window.innerWidth > 700) return;
       const target = event.target as Element;
       if (target.closest("button, a, input, select, .slide-comment-mark, aside, .presenter-controls")) return;
       const elementId = target.closest<HTMLElement>("[data-element-id]")?.dataset.elementId;
@@ -45,7 +45,7 @@ export function useSlideMobileSwipe(
       const dy = event.clientY - press.y;
       const vertical = press.axis === "vertical";
       press = null;
-      if (vertical || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      if (!latest.current.enabled || vertical || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
       event.preventDefault();
       suppressClick = true;
       latest.current.navigate(dx < 0 ? 1 : -1);

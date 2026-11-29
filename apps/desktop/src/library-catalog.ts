@@ -40,7 +40,7 @@ export async function fileSignature(path: string) {
 }
 
 /** Hash the bytes once and assemble only the small fields used by the library. */
-export async function readCatalogFile(path: string) {
+export async function readCatalogFile(path: string, signal?: AbortSignal) {
   // Fast check for v2 ZIP packages (.slslides, .slsheet, .sldoc)
   const info = await stat(path);
   if (info.size > NATIVE_FILE_LIMIT) {
@@ -53,6 +53,7 @@ export async function readCatalogFile(path: string) {
       await handle.read(magic, 0, 4, 0);
       if (isSuitePackageBytes(magic)) {
         const readRange = async (offset: number, length: number) => {
+          signal?.throwIfAborted();
           const buf = Buffer.allocUnsafe(length);
           const { bytesRead } = await handle.read(buf, 0, length, offset);
           return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
@@ -92,6 +93,7 @@ export async function readCatalogFile(path: string) {
               done();
             },
           }),
+          { signal },
         );
         return {
           file: {
@@ -178,6 +180,7 @@ export async function readCatalogFile(path: string) {
         done();
       },
     }),
+    { signal },
   );
   const expected = kindFromName(path);
   if (

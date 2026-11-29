@@ -15,6 +15,7 @@ export default defineConfig({
       "react-dom": fromHere("./node_modules/react-dom"),
       "dictionary-en-files": dirname(fromWeb.resolve("dictionary-en")),
       "@supermail/App": fromHere("./apps/web/src/mail/SuperMailStub.tsx"),
+      "@supermail/AiCoreSettings": fromHere("./apps/web/src/android/AiCoreAvailability.tsx"),
     },
   },
   test: {

@@ -97,6 +97,19 @@
 }
 .mobile-marp-view-toggle { display: none; }
 .slide-mobile-tap-hint { display: none; }
+@media screen {
+  /* The Android IME can leave very little height even on wide displays. */
+  :root[data-android-landscape-keyboard] .workspace[data-editor-kind="slide"]:has(.is-editing-text):has(.slide-text-toolbar) {
+    > :is(.workspace-header, .file-menu),
+    :is(.slides-toolbar:not(.slide-text-toolbar), .slide-animation-ribbon, .theme-override-bar, .slides-sidebar, .slide-mobile-tap-hint) {
+      display: none;
+    }
+
+    .slide-stage-row > .slide-stage-viewport {
+      padding-block: 8px;
+    }
+  }
+}
 @media screen and (max-width: 700px) {
   /* Keep menus and the canvas together above the software keyboard. The
      browser can pan the visual viewport when bringing a text caret into view. */
@@ -567,6 +580,32 @@
   /* Descendants size type with cqw. The canvas itself cannot, so the fit layer does. */
   container-type: inline-size;
   transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease;
+}
+@media screen {
+  .slide-stage-viewport.is-zoomed > .slide-canvas {
+    align-self: flex-start;
+    width: calc(100% * var(--slide-editor-zoom));
+    max-width: calc(960px * var(--slide-editor-zoom));
+    margin-inline: auto;
+  }
+  .slide-stage-viewport > .slide-canvas {
+    /* Zoom anchors use the new canvas dimensions as soon as they are committed. */
+    transition: box-shadow 0.22s ease;
+  }
+  .slide-stage-viewport.is-zoomed .slide-canvas .slide-element:not(.selected):not(.marp-live) {
+    touch-action: auto;
+  }
+  .slide-stage-viewport[data-text-zoom] {
+    overflow: clip;
+  }
+  .slide-stage-viewport[data-text-zoom] > .slide-canvas {
+    position: absolute;
+    left: var(--slide-text-zoom-left, 0px);
+    top: var(--slide-text-zoom-top, 0px);
+    width: var(--slide-text-zoom-width);
+    max-width: none;
+    margin: 0;
+  }
 }
 .slide-snap-guide {
   position: absolute;

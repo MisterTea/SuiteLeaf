@@ -562,6 +562,58 @@ test("Mobile slide editing keeps the toolbar above the keyboard without blank sc
   await expect.poll(async () => (await workspace.boundingBox())!.height).toBe(844);
 });
 
+test("Mobile slide double-tap keeps a tall textbox fully visible as the keyboard opens", async ({ page, isMobile }) => {
+  test.skip(!isMobile);
+  await page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetLeft: 0, offsetTop: 0 });
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+  });
+  const file = createFile("slide", "Textbox zoom");
+  if (file.kind !== "slide") throw new Error("Expected slides");
+  file.content.slides[file.content.slideOrder[0]].elements = [
+    { id: "edge-text", type: "text", x: 753, y: 140, width: 188, height: 385, rotation: 12, content: "Edit near the edge" },
+  ];
+  await page.goto("/");
+  await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles({
+    name: "textbox.suiteleaf", mimeType: "application/json", buffer: Buffer.from(serializeFile(file)),
+  });
+  const stage = page.locator(".slide-stage-viewport");
+  const box = stage.locator('[data-element-id="edge-text"]');
+  await expect(box).toBeVisible();
+  const initial = (await box.boundingBox())!;
+  const center = { x: initial.x + initial.width / 2, y: initial.y + initial.height / 2 };
+  await touchGesture(page, center);
+  await touchGesture(page, center);
+  const editor = box.locator('[contenteditable="true"]');
+  await expect(editor).toBeFocused();
+
+  const fitsStage = () => box.evaluate((node) => {
+    const bounds = node.getBoundingClientRect();
+    const visible = node.closest(".slide-stage-viewport")!.getBoundingClientRect();
+    return bounds.top >= visible.top && bounds.bottom <= visible.bottom &&
+      bounds.left >= visible.left && bounds.right <= visible.right &&
+      Math.max(bounds.width / visible.width, bounds.height / visible.height) >= 0.75;
+  });
+  await expect.poll(fitsStage).toBe(true);
+  await expect.poll(async () => (await box.boundingBox())!.height).toBeGreaterThan(initial.height);
+
+  await page.evaluate(() => {
+    Object.assign(window.visualViewport!, { height: 260, offsetTop: 140 });
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+    window.visualViewport!.dispatchEvent(new Event("scroll"));
+  });
+  await expect.poll(async () => (await page.locator(".workspace").boundingBox())!.y).toBe(140);
+  await expect.poll(fitsStage).toBe(true);
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("!");
+  await expect(editor).toContainText("!");
+
+  const stageBounds = (await stage.boundingBox())!;
+  await touchGesture(page, { x: stageBounds.x + 5, y: stageBounds.y + 5 });
+  await expect(stage).not.toHaveAttribute("data-text-zoom");
+  await expect.poll(async () => (await box.boundingBox())!.width).toBeCloseTo(initial.width, 0);
+});
+
 test("Mobile slides touch: text selection, editing, slide holds and notes", async ({ page, isMobile }) => {
   test.skip(!isMobile);
   const file = createFile("slide", "Mobile gestures");

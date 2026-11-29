@@ -1,19 +1,25 @@
 import { expect, test } from "@playwright/test";
 
-for (const width of [320, 390, 700, 1024]) {
-  test(`SuiteDrive top menubar, header actions, sort, and controls fit at ${width}px`, async ({ page }) => {
+for (const [width, locked] of [[320, false], [320, true], [390, true], [700, true], [1024, true]] as const) {
+  test(`SuiteDrive top menubar, header actions, sort, and controls fit at ${width}px (${locked ? "locked" : "disconnect available"})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
-    await page.addInitScript(() => {
+    await page.addInitScript((locked) => {
+      if (!locked) {
+        localStorage.setItem("suiteleaf:mode", JSON.stringify({
+          kind: "cluster",
+          serverUrl: location.origin,
+        }));
+      }
       localStorage.setItem("suiteleaf:node-session", JSON.stringify({
         url: location.origin,
         token: "layout-token",
         user: { id: "u1", name: "Ann", role: "admin" },
       }));
-    });
+    }, locked);
     await page.route("**/api/**", (route) => {
       const path = new URL(route.request().url()).pathname;
       const body = path === "/api/node/info"
-        ? { name: "SuiteLeaf node", mode: "cluster", auth: { enabled: true } }
+        ? (locked ? { name: "SuiteLeaf node", mode: "cluster", auth: { enabled: true } } : {})
         : path === "/api/auth/get-session"
           ? { session: {}, user: { id: "u1", name: "Ann", role: "admin" } }
           : {
@@ -69,10 +75,21 @@ for (const width of [320, 390, 700, 1024]) {
     expect(bugBox.x).toBeGreaterThanOrEqual(aiBox.x + aiBox.width - 1);
 
     // Top menubar controls stay in viewport and fit without horizontal overflow
+    const settings = menubar.getByRole("button", { name: "Settings", exact: true });
+    const account = menubar.locator(".account-chip");
     const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    const settingsBox = (await settings.boundingBox())!;
+    const accountBox = (await account.boundingBox())!;
+    expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(accountBox.x);
     await expect(signOut).toBeInViewport({ ratio: 1 });
+    if (!locked) {
+      await expect(menubar.getByRole("button", { name: "Disconnect from server" })).toBeInViewport({ ratio: 1 });
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     if (width <= 700) {
+      expect(settingsBox.width).toBeGreaterThanOrEqual(44);
+      expect(settingsBox.height).toBeGreaterThanOrEqual(44);
       const target = (await signOut.boundingBox())!;
       expect(target.width).toBeGreaterThanOrEqual(44);
       expect(target.height).toBeGreaterThanOrEqual(44);
@@ -166,5 +183,26 @@ for (const width of [320, 390, 700, 1024]) {
       await menu.getByRole("button", { name: "Rename Presentation.slslides" }).click();
       await expect(page.getByRole("dialog", { name: "Rename" })).toBeVisible();
     }
+    if (!locked) {
+      await settings.click();
+      await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Back to files" }).click();
+      await expect(settings).toBeVisible();
+    }
   });
 }
+
+test("local home keeps the Settings gear at the right edge of the top bar", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route("**/api/node/info", (route) => route.fulfill({ json: {} }));
+  await page.goto("/");
+
+  const header = page.locator(".home-top");
+  const settings = header.getByRole("button", { name: "Settings", exact: true });
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  const headerBox = (await header.boundingBox())!;
+  const settingsBox = (await settings.boundingBox())!;
+  expect(Math.abs(settingsBox.x + settingsBox.width - headerBox.x - headerBox.width)).toBeLessThan(1);
+  await settings.click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+});

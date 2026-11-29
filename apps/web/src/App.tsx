@@ -24,6 +24,7 @@ import { TemplateGallery } from "./templates/gallery";
 import { disconnectFromServer } from "./drive/drive-files";
 import { message } from "./error-message";
 import { LocalHome } from "./home/LocalHome";
+import { AndroidHome } from "./home/AndroidHome";
 import { ClusterHome } from "./home/ClusterHome";
 import { Workspace } from "./workspace/Workspace";
 import { PublicFileRoute } from "./drive/public-file-route";
@@ -44,11 +45,13 @@ function AppTools() {
 
 function Home() {
   const { mode } = useMode();
-  return mode.kind === "cluster" ? (
-    <ClusterHome serverUrl={mode.serverUrl} />
-  ) : (
-    <LocalHome />
-  );
+  if (mode.kind === "cluster") {
+    return <ClusterHome serverUrl={mode.serverUrl} />;
+  }
+  if (typeof window !== "undefined" && window.suiteleaf?.platform === "android") {
+    return <AndroidHome />;
+  }
+  return <LocalHome />;
 }
 const handledTokens = new Set<string>();
 function AuthComplete() {
@@ -164,7 +167,14 @@ export default function App() {
               </ClusterGate>
             }
           />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route
+            path="/settings"
+            element={
+              <ClusterGate>
+                <SettingsPage />
+              </ClusterGate>
+            }
+          />
           <Route
             path="/mail"
             element={

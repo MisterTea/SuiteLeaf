@@ -21,7 +21,7 @@ vi.hoisted(() => {
     configurable: true,
   });
 });
-import type { DesktopBridge, DocumentScanProgress } from "../../packages/core/src";
+import type { DesktopBridge, DocumentScanProgress, DocumentScanStatus } from "../../packages/core/src";
 import {
   DocumentSettings,
   SettingsButton,
@@ -71,55 +71,55 @@ it("opens settings from the gear, selects a cloud folder, and returns to files",
   await user.click(screen.getByRole("button", { name: "Back to files" }));
   expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
 });
-it("shows scan progress while a newly chosen folder is indexed", async () => {
+it("shows the new folder immediately and restores scan progress after leaving Settings", async () => {
   let finish: (path: string | null) => void = () => {};
-  const scans: Array<(progress: DocumentScanProgress) => void> = [];
+  const oldFolder = "/Users/test/Documents/SuiteLeaf";
+  const newFolder = "/Dropbox/SuiteLeaf";
+  let status: DocumentScanStatus = { directory: oldFolder, progress: null };
+  const scans = new Set<(status: DocumentScanStatus | null) => void>();
   window.suiteleaf = {
-    getDocumentsDirectory: async () => "/Users/test/Documents/SuiteLeaf",
+    getDocumentScanStatus: async () => status,
     chooseDocumentsDirectory: () =>
       new Promise<string | null>((resolve) => {
         finish = resolve;
       }),
-    onDocumentScan: (callback) => {
-      scans.push(callback);
-      return () => {
-        const index = scans.indexOf(callback);
-        if (index >= 0) scans.splice(index, 1);
-      };
+    onDocumentScanStatus: (callback) => {
+      scans.add(callback);
+      return () => scans.delete(callback);
     },
     onMenu: () => () => {},
   } as unknown as DesktopBridge;
   render(<SettingsApp />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Settings" }));
-  await screen.findByText("/Users/test/Documents/SuiteLeaf");
+  await screen.findByText(oldFolder);
   await user.click(screen.getByRole("button", { name: "Choose folder…" }));
   expect(screen.queryByRole("progressbar")).toBeNull();
-  const emit = (progress: DocumentScanProgress) => {
+  const emit = (progress: DocumentScanProgress | null) => {
     act(() => {
-      for (const callback of scans) callback(progress);
+      status = { directory: newFolder, progress };
+      for (const callback of scans) callback(status);
     });
   };
   emit({ files: 0, folders: 0 });
+  await act(async () => finish(newFolder));
+  expect(screen.getByText(newFolder)).toBeTruthy();
   const listing = screen.getByRole("progressbar", {
     name: "Looking through folders… 0 files found",
   }) as HTMLProgressElement;
   expect(listing.hasAttribute("value")).toBe(false);
-  expect(screen.getByRole("button", { name: "Scanning…" })).toBeTruthy();
   emit({ files: 1, folders: 1 });
   expect(
     screen.getByRole("progressbar", {
       name: "Looking through 1 folder… 1 file found",
     }).hasAttribute("value"),
   ).toBe(false);
-  emit({ files: 2, folders: 3 });
-  expect(
-    screen.getByRole("progressbar", {
-      name: "Looking through 3 folders… 2 files found",
-    }),
-  ).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Back to files" }));
+  expect(scans.size).toBe(0);
   emit({ files: 1, folders: 3, total: 4 });
-  const reading = screen.getByRole("progressbar", {
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  expect(await screen.findByText(newFolder)).toBeTruthy();
+  const reading = await screen.findByRole("progressbar", {
     name: "Reading 1 of 4 files",
   }) as HTMLProgressElement;
   expect(reading.value).toBe(1);
@@ -135,16 +135,14 @@ it("shows scan progress while a newly chosen folder is indexed", async () => {
   }) as HTMLProgressElement;
   expect(empty.value).toBe(1);
   expect(empty.max).toBe(1);
-  await act(async () => finish(null));
-  await screen.findByRole("button", { name: "Choose folder…" });
+  emit(null);
   expect(screen.queryByRole("progressbar")).toBeNull();
-  expect(screen.getByText("/Users/test/Documents/SuiteLeaf")).toBeTruthy();
-  emit({ files: 3, folders: 3, total: 3 });
-  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.getByText(newFolder)).toBeTruthy();
 });
 it("rescans the current folder and shows progress while library entries are rebuilt", async () => {
   let finish: () => void = () => {};
-  const scans: Array<(progress: DocumentScanProgress) => void> = [];
+  const scans = new Set<(status: DocumentScanStatus | null) => void>();
+  const directory = "/Users/test/Documents/SuiteLeaf";
   const rescan = vi.fn(
     () =>
       new Promise<void>((resolve) => {
@@ -152,15 +150,12 @@ it("rescans the current folder and shows progress while library entries are rebu
       }),
   );
   window.suiteleaf = {
-    getDocumentsDirectory: async () => "/Users/test/Documents/SuiteLeaf",
+    getDocumentsDirectory: async () => directory,
     chooseDocumentsDirectory: async () => null,
     rescanDocumentsDirectory: rescan,
-    onDocumentScan: (callback) => {
-      scans.push(callback);
-      return () => {
-        const index = scans.indexOf(callback);
-        if (index >= 0) scans.splice(index, 1);
-      };
+    onDocumentScanStatus: (callback) => {
+      scans.add(callback);
+      return () => scans.delete(callback);
     },
     onMenu: () => () => {},
   } as unknown as DesktopBridge;
@@ -173,16 +168,19 @@ it("rescans the current folder and shows progress while library entries are rebu
   const scanning = screen.getByRole("button", { name: "Scanning…" }) as HTMLButtonElement;
   const choose = screen.getByRole("button", { name: "Choose folder…" }) as HTMLButtonElement;
   expect(scanning.disabled).toBe(true);
-  expect(choose.disabled).toBe(true);
+  expect(choose.disabled).toBe(false);
   act(() => {
-    for (const callback of scans) callback({ files: 1, folders: 2, total: 3 });
+    for (const callback of scans) callback({ directory, progress: { files: 1, folders: 2, total: 3 } });
   });
   const bar = screen.getByRole("progressbar", {
     name: "Reading 1 of 3 files",
   }) as HTMLProgressElement;
   expect(bar.value).toBe(1);
   expect(bar.max).toBe(3);
-  await act(async () => finish());
+  await act(async () => {
+    for (const callback of scans) callback({ directory, progress: null });
+    finish();
+  });
   await screen.findByRole("button", { name: "Rescan everything" });
   expect(screen.queryByRole("progressbar")).toBeNull();
 });
@@ -227,7 +225,7 @@ it("hides connect to a server when the mode cannot be switched", () => {
   expect(screen.getByRole("checkbox", { name: "Assistant" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Connect to a server" })).toBeNull();
 });
-it("hides document directory settings in cluster mode", () => {
+it("opens settings from the gear in cluster mode without local storage controls", async () => {
   render(
     <ModeContext.Provider
       value={{
@@ -239,7 +237,12 @@ it("hides document directory settings in cluster mode", () => {
       <SettingsApp />
     </ModeContext.Provider>,
   );
-  act(() => window.dispatchEvent(new Event("suiteleaf:settings")));
-  expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
-  expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Assistant" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Document directory" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Connect to a server" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Back to files" }));
+  expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
 });

@@ -20,6 +20,17 @@
 .settings-card + .settings-card { margin-top: 16px; }
 .settings-card h2 { margin-top: 0; }
 .settings-card p { line-height: 1.6; }
+.settings-ai-fields {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+}
+.settings-ai-fields label {
+  display: grid;
+  gap: 6px;
+  max-width: 24rem;
+  min-width: 0;
+}
 .settings-directory { overflow-wrap: anywhere; font-family: monospace; }
 .settings-actions {
   display: flex;

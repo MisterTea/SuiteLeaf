@@ -7,6 +7,7 @@ import { drive, getSession, type DriveRole } from "../node-client";
 import { openNotices } from "../same-file";
 import { rememberOpened } from "../library-trash";
 import { message } from "../error-message";
+import { takeAndroidFile } from "../android/opened-file";
 import type { WorkspaceState } from "./workspace-state";
 
 export function useSelectTitle(ws: WorkspaceState) {
@@ -79,11 +80,13 @@ export function useWorkspaceLoad(
     canSaveRef.current = false;
     actions.current = undefined;
     const saveQueue = queue.current;
+    const alreadyOpened = takeAndroidFile(id);
+    const getFile = () => alreadyOpened ?? driveQueue.current.enqueue(() => storage.get(id!));
     let release: (() => void) | undefined,
       cancel = false;
     const load = async () => {
       try {
-        const loaded = await driveQueue.current.enqueue(() => storage.get(id!));
+        const loaded = await getFile();
         if (cancel) return;
         if (!loaded) throw new Error("This file could not be found.");
         let r = loaded;
@@ -156,7 +159,7 @@ export function useWorkspaceLoad(
     const acquire = async () => {
       // SuiteDrive editors share the server's Yjs room, including tabs signed
       // in as the same person. Local files still need an exclusive cache lock.
-      const cached = await driveQueue.current.enqueue(() => storage.get(id!));
+      const cached = await getFile();
       if (cancel) return;
       if (
         cached?.drive &&

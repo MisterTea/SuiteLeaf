@@ -32,20 +32,21 @@ it("indexes and keeps polling when native watching is unavailable", async () => 
   try {
     await directory.set(first);
     expect(mkdir).toHaveBeenCalledWith(first, { recursive: true });
-    expect(syncFolder).toHaveBeenCalledWith(first, undefined);
+    const options = { signal: expect.any(AbortSignal) };
+    expect(syncFolder).toHaveBeenCalledWith(first, undefined, undefined, options);
     await vi.advanceTimersByTimeAsync(250);
     syncFolder.mockClear();
     syncFolder.mockResolvedValueOnce(true);
     await vi.advanceTimersByTimeAsync(15000);
-    expect(syncFolder).toHaveBeenCalledExactlyOnceWith(first);
+    expect(syncFolder).toHaveBeenCalledExactlyOnceWith(first, undefined, undefined, options);
     expect(changed).toHaveBeenCalledOnce();
 
     await directory.set(second);
-    expect(syncFolder).toHaveBeenLastCalledWith(second, first);
+    expect(syncFolder).toHaveBeenLastCalledWith(second, first, undefined, options);
     await vi.advanceTimersByTimeAsync(250);
     syncFolder.mockClear();
     await vi.advanceTimersByTimeAsync(15000);
-    expect(syncFolder).toHaveBeenCalledExactlyOnceWith(second);
+    expect(syncFolder).toHaveBeenCalledExactlyOnceWith(second, undefined, undefined, options);
 
     directory.close();
     syncFolder.mockClear();
@@ -78,7 +79,9 @@ it("forwards scan progress when a directory change asks for it", async () => {
   );
   try {
     await directory.set(resolve("progress"), onProgress);
-    expect(syncFolder).toHaveBeenCalledWith(resolve("progress"), undefined, onProgress);
+    expect(syncFolder).toHaveBeenCalledWith(resolve("progress"), undefined, onProgress, {
+      signal: expect.any(AbortSignal),
+    });
     expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([
       { files: 0, folders: 1, total: 2 },
       { files: 2, folders: 1, total: 2 },
@@ -106,6 +109,31 @@ it("still rejects an unreadable initial directory without starting polling", asy
     await vi.advanceTimersByTimeAsync(30000);
     expect(syncFolder).not.toHaveBeenCalled();
   } finally {
+    directory.close();
+  }
+});
+
+it("stops a superseded scan from restoring the old directory's watcher", async () => {
+  const first = resolve("previous-directory");
+  const second = resolve("chosen-directory");
+  let finishPrevious!: (changed: boolean) => void;
+  const syncFolder = vi.fn()
+    .mockImplementationOnce(() => new Promise((resolve) => { finishPrevious = resolve; }))
+    .mockResolvedValue(false);
+  const changed = vi.fn();
+  const directory = new DocumentsDirectory({ syncFolder } as unknown as FileStore, changed);
+  try {
+    const previous = directory.set(first);
+    await vi.waitFor(() => expect(syncFolder).toHaveBeenCalledOnce());
+    const signal = syncFolder.mock.calls[0][3].signal as AbortSignal;
+    await directory.set(second);
+    expect(signal.aborted).toBe(true);
+    finishPrevious(true);
+    await previous;
+    expect(watch).toHaveBeenCalledExactlyOnceWith(second, { recursive: true }, expect.any(Function));
+    expect(changed).not.toHaveBeenCalled();
+  } finally {
+    finishPrevious?.(false);
     directory.close();
   }
 });

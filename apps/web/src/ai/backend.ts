@@ -9,7 +9,7 @@ import {
 import { isDemo } from "../mode";
 import { accessToken } from "../node-client";
 import { openAiCompletionModel } from "./openai-completions";
-import { assistantBlock, orgAssistantLimit } from "./policy";
+import { assistantBlock, cappedTokens, orgAssistantLimit } from "./policy";
 import {
   knownModel,
   onAiPreferencesChanged,
@@ -48,7 +48,7 @@ export function formatModelId(): string {
   if (isDemo)
     return selectedModel() === "gemma-4-e4b" ? "gemma-4-e4b" : "frognano-4b";
   if (readAiPreferences().place === "remote") return readModelName();
-  if (!serverUrl && window.suiteleaf?.platform === "android" && window.suiteleaf.ai) {
+  if (window.suiteleaf?.platform === "android" && window.suiteleaf.ai) {
     return "aicore-full";
   }
   const status = localModel().status();
@@ -80,7 +80,7 @@ function statusHub(initial: AiStatus) {
 }
 
 /** The model running in the native host process (Electron llama.cpp or Android AICore). */
-function hostModel(bridge: AiBridge): LocalModel {
+function hostModel(bridge: AiBridge, maxTokens: number | null = null): LocalModel {
   const isAiCore = window.suiteleaf?.platform === "android";
   const hub = statusHub(
     isAiCore
@@ -118,7 +118,10 @@ function hostModel(bridge: AiBridge): LocalModel {
       hub.set(status);
       return status;
     },
-    generate: (request, onEvent) => bridge.generate(request, onEvent),
+    generate: (request, onEvent) => bridge.generate({
+      ...request,
+      maxTokens: cappedTokens(request.maxTokens, maxTokens),
+    }, onEvent),
   };
 }
 
@@ -449,6 +452,9 @@ function createModel(): LocalModel {
       maxTokens,
       sendDocument: prefs.sendDocument === true,
     });
+  if (window.suiteleaf?.platform === "android" && window.suiteleaf.ai) {
+    return hostModel(window.suiteleaf.ai, maxTokens);
+  }
   if (serverUrl)
     return openAiCompletionModel({
       endpoint: `${serverUrl}/api/ai/v1`,

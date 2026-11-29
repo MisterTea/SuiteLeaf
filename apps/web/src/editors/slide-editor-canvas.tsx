@@ -348,6 +348,7 @@ export function editorCanvasHooks(
 export function SlideCanvasStage({
   state,
   readOnly,
+  zoom,
   slideComments,
   activeSlide,
   shownSlide,
@@ -377,6 +378,7 @@ export function SlideCanvasStage({
   Pick<SlideUpdates, "updateSlide"> & {
     state: SlidesEditorState;
     readOnly: boolean;
+    zoom: number;
     slideComments: { notice: ReactNode; marks: ReactNode; dock: ReactNode };
     activeSlide: Slide;
     shownSlide: Slide | undefined;
@@ -403,7 +405,7 @@ export function SlideCanvasStage({
   } = state;
   const statusTarget = useContext(EditorStatusTarget);
   useSlideCanvasFit(stageRef, deck.width || 960);
-  useSlideMobileTextZoom(stageRef, shownSlide, state.editingId ?? state.focusedBox, deck.width || 960, readOnly);
+  useSlideMobileTextZoom(stageRef, shownSlide, state.editingId ?? state.focusedBox, readOnly);
   return (
     <div className="slides-canvas-stage" ref={statusTarget}>
       {state.editingId ? (
@@ -459,8 +461,11 @@ export function SlideCanvasStage({
         style={deck.marp && marpOpen ? { ["--marp-split" as string]: marpSplit } : undefined}
       >
       <div
-        className={`slide-stage-viewport${state.editingId ? " is-editing-text" : ""}`}
-        style={{ touchAction: "pan-y pinch-zoom" }}
+        className={`slide-stage-viewport${state.editingId ? " is-editing-text" : ""}${zoom > 1 ? " is-zoomed" : ""}`}
+        style={{
+          ["--slide-editor-zoom" as string]: zoom,
+          touchAction: zoom > 1 ? "pan-x pan-y" : readOnly ? "pan-y pinch-zoom" : "pan-y",
+        }}
         ref={stageRef}
         onPointerDownCapture={(event) => {
           if (!(event.target as HTMLElement).closest("[data-element-id]")) {
@@ -469,6 +474,7 @@ export function SlideCanvasStage({
           }
         }}
         onPointerDown={(event) => {
+          if (zoom > 1 && event.pointerType === "touch") return;
           if ((event.target as HTMLElement).closest("[data-element-id], .slides-toolbar")) return;
           if (editingRef.current || state.focusedBox) {
             editingRef.current = null;

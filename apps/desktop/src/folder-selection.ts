@@ -42,13 +42,12 @@ export function registerFolderSelection(
   register: (channel: string, handler: (...args: any[]) => unknown) => void,
   store: FileStore,
   documentsFolder: (folder: unknown) => string,
-  documentsDirectory: string,
   getWindow: () => BrowserWindow,
 ) {
   register("folders:trash", async (folder) => {
     const { shell } = await import("electron");
     const path = documentsFolder(folder);
-    if (path === documentsDirectory) throw new Error("Choose a folder to trash.");
+    if (path === documentsFolder("")) throw new Error("Choose a folder to trash.");
     await store.trashFolder(path, (path) => shell.trashItem(path));
   });
   register("folders:export-selection", async (folders, ids) => {
@@ -57,7 +56,7 @@ export function registerFolderSelection(
       throw new Error("Invalid selection.");
     const paths = folders.map((folder) => {
       const path = documentsFolder(folder);
-      if (path === documentsDirectory) throw new Error("Choose a folder to download.");
+      if (path === documentsFolder("")) throw new Error("Choose a folder to download.");
       return path;
     });
     const result = await dialog.showSaveDialog(getWindow(), { defaultPath: "SuiteDrive selection.zip" });

@@ -32,10 +32,14 @@ import { SLIDE_IMAGE_TYPES, type SlideElementActions } from "./slide-editor-elem
 import type { SlideExports } from "./slide-editor-exports";
 import type { ShowControls } from "./slide-editor-show";
 
+const SLIDE_ZOOM_LEVELS = [1, 1.25, 1.5, 2, 3, 4];
+
 /** The editor's toolbar. `formatTools` is the part that follows the selection. */
 export function SlidesToolbar({
   state,
   readOnly,
+  zoom,
+  setZoom,
   activeSlide,
   currentSlideIndex,
   formatTools,
@@ -81,6 +85,8 @@ export function SlidesToolbar({
     editEquation?: () => void;
     state: SlidesEditorState;
     readOnly: boolean;
+    zoom: number;
+    setZoom: (scale: number) => void;
     activeSlide: Slide;
     currentSlideIndex: number;
     formatTools: ReactNode;
@@ -97,6 +103,16 @@ export function SlidesToolbar({
       aria-label="Slides toolbar"
     >
       <EditorToolbarNavigationSlot />
+      {!readOnly ? (
+        <div className="toolbar-zoom-dropdown">
+          <select aria-label="Slide zoom" value={zoom} onChange={(event) => setZoom(Number(event.target.value))}>
+            {!SLIDE_ZOOM_LEVELS.includes(zoom) && <option value={zoom}>{Math.round(zoom * 100)}%</option>}
+            {SLIDE_ZOOM_LEVELS.map((level) => (
+              <option key={level} value={level}>{level === 1 ? "Fit" : `${level * 100}%`}</option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       <div className="tool-group">
         <MenuSearchPill />
         <Tool

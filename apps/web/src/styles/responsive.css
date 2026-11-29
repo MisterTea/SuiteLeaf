@@ -27,6 +27,28 @@
     display: none;
   }
 }
+@media (max-width: 380px) {
+  .home-top {
+    flex-wrap: wrap-reverse;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .home.cluster-home .cluster-menubar {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .cluster-menubar .logo-mark {
+    padding: 4px;
+  }
+  .cluster-menubar-nav,
+  .cluster-menubar-actions {
+    gap: 4px;
+  }
+  .cluster-menubar .account-chip .account-avatar {
+    width: 20px;
+    height: 20px;
+  }
+}
 @media (max-width: 700px) {
   .home {
     overflow-x: hidden;

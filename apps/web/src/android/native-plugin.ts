@@ -9,13 +9,20 @@ export interface GoogleDriveAuthResult {
 
 export interface NativeOpenDocumentResult {
   canceled?: boolean;
+  uri?: string;
+  writable?: boolean;
+}
+
+export interface NativeReadDocumentResult {
+  uri: string;
   name?: string;
   mimeType?: string;
-  base64?: string;
+  base64: string;
 }
 
 export interface NativeExportDocumentResult {
   canceled?: boolean;
+  uri?: string;
   path?: string;
 }
 
@@ -25,6 +32,7 @@ export interface NativeAiCoreStatus {
   progress?: number;
   message?: string;
   loadMs?: number;
+  downloadRequiresConsent?: boolean;
 }
 
 export type NativeAiCoreEvent =
@@ -45,10 +53,13 @@ export interface SuiteLeafAndroidNativePlugin {
   authorizeGoogleDrive(options: { forceRefresh?: boolean; scope: string }): Promise<GoogleDriveAuthResult>;
   revokeGoogleDrive(): Promise<void>;
   openDocument(): Promise<NativeOpenDocumentResult>;
+  readDocumentUri(options: { uri: string; requestId?: string }): Promise<NativeReadDocumentResult>;
+  cancelDocumentRead(options: { requestId: string }): Promise<void>;
+  writeDocumentUri?(options: { uri: string; base64: string }): Promise<{ ok: boolean }>;
   exportDocument(options: { name: string; mimeType: string; base64: string }): Promise<NativeExportDocumentResult>;
   printDocument(options: { title?: string }): Promise<void>;
   aicoreStatus(): Promise<NativeAiCoreStatus>;
-  aicoreLoad(): Promise<NativeAiCoreStatus>;
+  aicoreLoad(options?: { allowMeteredDownload: boolean }): Promise<NativeAiCoreStatus>;
   aicoreGenerate(options: {
     id: string;
     prompt: string;

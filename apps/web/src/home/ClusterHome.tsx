@@ -14,6 +14,7 @@ import { useAgentHost } from "../ai/host";
 import { InstallButton } from "../InstallButton";
 import { AiButton } from "../ai/AgentSidebar";
 import { FeedbackButton } from "../feedback/FeedbackButton";
+import { SettingsButton } from "../document-settings";
 import { driveSnapshot, driveTools, type DriveAgentContext } from "../ai/tools/cluster";
 import { assertDriveCreation } from "../ai/tools/file-authorization";
 import {
@@ -180,7 +181,10 @@ export function ClusterHome({ serverUrl }: { serverUrl: string }) {
           <MailLink />
           <AdminLink cluster role={session?.user.role} />
         </nav>
-        <AccountChip serverUrl={serverUrl} onError={setError} />
+        <div className="cluster-menubar-actions">
+          <SettingsButton />
+          <AccountChip serverUrl={serverUrl} onError={setError} />
+        </div>
       </header>
       <main className="home-main">
         <div className="home-new">

@@ -29,6 +29,7 @@ import { slideDesign } from "./slide-editor-design";
 import { slideElementActions, useSlideUpdates } from "./slide-editor-elements";
 import { slideTextFormat } from "./slide-editor-text";
 import { useSlideMobileSwipe } from "./slide-mobile-swipe";
+import { useSlideEditorZoom } from "./slide-editor-zoom";
 import { useElementDrag } from "./slide-editor-drag";
 import { useSlideExports } from "./slide-editor-exports";
 import { useShowControls, useShowPlayback } from "./slide-editor-show";
@@ -134,12 +135,18 @@ export default function Slides({
     openResolved: openSlideResolved,
   } = slideComments;
 
+  const zoom = useSlideEditorZoom(state.stageRef, readOnly);
   useSlideMobileSwipe(state.stageRef, (direction) => {
     const order = state.deckRef.current.slideOrder;
     const index = order.indexOf(state.activeRef.current);
     const id = order[index + direction];
     if (id) applySelection(id, [id], null);
-  }, readOnly, { overObjects: !!deck.marp, editingId: state.editingId, selectedId: state.selectedElementId });
+  }, readOnly, {
+    enabled: zoom.scale === 1,
+    overObjects: !!deck.marp,
+    editingId: state.editingId,
+    selectedId: state.selectedElementId,
+  });
 
   const ordering = slideOrderActions(state, { commit, applySelection, onError });
   const { addSlide, duplicateCurrentSlide, deleteCurrentSlide, moveSlides } = ordering;
@@ -351,6 +358,8 @@ export default function Slides({
       <SlidesToolbar
         state={state}
         readOnly={readOnly}
+        zoom={zoom.scale}
+        setZoom={zoom.setScale}
         activeSlide={activeSlide}
         currentSlideIndex={currentSlideIndex}
         undo={undo}
@@ -479,6 +488,7 @@ export default function Slides({
         <SlideCanvasStage
           state={state}
           readOnly={readOnly}
+          zoom={zoom.scale}
           slideComments={slideComments}
           activeSlide={activeSlide}
           shownSlide={history.displaySlide(shownSlide)}

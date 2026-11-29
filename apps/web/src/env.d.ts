@@ -7,6 +7,11 @@ declare module "@supermail/App" {
   const App: ComponentType;
   export default App;
 }
+declare module "@supermail/AiCoreSettings" {
+  import type { ComponentType } from "react";
+  const AiCoreSettings: ComponentType;
+  export default AiCoreSettings;
+}
 interface Window {
   supermail?: any;
 }

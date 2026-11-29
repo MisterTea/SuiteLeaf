@@ -3,8 +3,9 @@ package app.suiteleaf.android
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.database.Cursor
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.CancellationSignal
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.OpenableColumns
@@ -30,7 +31,9 @@ import com.google.mlkit.genai.prompt.ModelPreference
 import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.generationConfig
 import com.google.mlkit.genai.prompt.modelConfig
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,21 +41,31 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Native Android bridge for SuiteLeaf Single-Node Mode:
- * - Google Drive OAuth (full `drive` scope via Google Identity AuthorizationClient)
+ * - Google Drive OAuth (`drive.file` per-file scope via Google Identity AuthorizationClient)
  * - On-device AI via Android AICore (ML Kit GenAI Prompt API, ModelPreference.FULL)
  * - Native SAF open/export intents and Android WebView PrintManager
  */
 @CapacitorPlugin(name = "SuiteLeafAndroid")
 class SuiteLeafAndroidPlugin : Plugin() {
+    private class DocumentRead {
+        val signal = CancellationSignal()
+        val stream = AtomicReference<InputStream?>()
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeDocumentReads = ConcurrentHashMap<String, DocumentRead>()
     private var pendingExportBytes: ByteArray? = null
     private var pendingAuthCall: PluginCall? = null
     private lateinit var authLauncher: ActivityResultLauncher<IntentSenderRequest>
     private var generativeModel: GenerativeModel? = null
+    private val aiCoreLoadMutex = Mutex()
+    @Volatile private var aiCoreDownloadProgress: Double? = null
 
     override fun load() {
         super.load()
@@ -90,11 +103,11 @@ class SuiteLeafAndroidPlugin : Plugin() {
         scope.cancel()
     }
 
-    // --- Google Drive OAuth (full drive scope) ---
+    // --- Google Drive OAuth (drive.file per-file scope) ---
 
     @PluginMethod
     fun authorizeGoogleDrive(call: PluginCall) {
-        val driveScope = call.getString("scope") ?: "https://www.googleapis.com/auth/drive"
+        val driveScope = call.getString("scope") ?: "https://www.googleapis.com/auth/drive.file"
         val authRequest = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(driveScope), Scope("email")))
             .build()
@@ -180,12 +193,82 @@ class SuiteLeafAndroidPlugin : Plugin() {
 
     @PluginMethod
     fun aicoreLoad(call: PluginCall) {
-        scope.launch {
-            val startedAt = System.currentTimeMillis()
-            try {
-                val model = getOrCreateModel()
-                when (val status = model.checkStatus()) {
-                    FeatureStatus.AVAILABLE -> {
+        scope.launch { aiCoreLoadMutex.withLock { loadAiCore(call) } }
+    }
+
+    private suspend fun loadAiCore(call: PluginCall) {
+        val startedAt = System.currentTimeMillis()
+        try {
+            val model = getOrCreateModel()
+            when (val status = model.checkStatus()) {
+                FeatureStatus.AVAILABLE -> {
+                    val ready = JSObject().apply {
+                        put("state", "ready")
+                        put("featureStatus", "AVAILABLE")
+                        put("loadMs", System.currentTimeMillis() - startedAt)
+                    }
+                    notifyListeners("aicoreStatus", ready)
+                    call.resolve(ready)
+                }
+                FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> {
+                    if (status == FeatureStatus.DOWNLOADABLE && call.getBoolean("allowMeteredDownload") == false) {
+                        val network = context.getSystemService(ConnectivityManager::class.java)
+                        if (network == null || network.activeNetwork == null) {
+                            call.resolve(featureStatusToJs(status).apply {
+                                put("message", "Connect to the internet to download the AiCore model.")
+                            })
+                            return
+                        }
+                        if (network.isActiveNetworkMetered) {
+                            call.resolve(featureStatusToJs(status).apply {
+                                put("downloadRequiresConsent", true)
+                            })
+                            return
+                        }
+                    }
+                    var completed = false
+                    var totalBytes = 0L
+                    model.download().collect { dl ->
+                        when (dl) {
+                            is DownloadStatus.DownloadStarted -> {
+                                totalBytes = dl.bytesToDownload
+                                aiCoreDownloadProgress = 0.0
+                                notifyListeners(
+                                    "aicoreStatus",
+                                    JSObject().apply {
+                                        put("state", "loading")
+                                        put("featureStatus", "DOWNLOADING")
+                                        put("progress", 0.0)
+                                        put("message", "Downloading Gemini Nano via Android AICore…")
+                                    },
+                                )
+                            }
+                            is DownloadStatus.DownloadProgress -> {
+                                val progress = if (totalBytes > 0) {
+                                    (dl.totalBytesDownloaded.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                                } else {
+                                    0.0
+                                }
+                                aiCoreDownloadProgress = progress
+                                notifyListeners(
+                                    "aicoreStatus",
+                                    JSObject().apply {
+                                        put("state", "loading")
+                                        put("featureStatus", "DOWNLOADING")
+                                        put("progress", progress)
+                                        put("message", "Downloading Gemini Nano via Android AICore…")
+                                    },
+                                )
+                            }
+                            is DownloadStatus.DownloadCompleted -> {
+                                completed = true
+                            }
+                            is DownloadStatus.DownloadFailed -> {
+                                throw RuntimeException("AICore model download failed: ${dl.e.message}", dl.e)
+                            }
+                        }
+                    }
+                    if (completed || model.checkStatus() == FeatureStatus.AVAILABLE) {
                         val ready = JSObject().apply {
                             put("state", "ready")
                             put("featureStatus", "AVAILABLE")
@@ -193,75 +276,28 @@ class SuiteLeafAndroidPlugin : Plugin() {
                         }
                         notifyListeners("aicoreStatus", ready)
                         call.resolve(ready)
-                    }
-                    FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> {
-                        var completed = false
-                        var totalBytes = 0L
-                        model.download().collect { dl ->
-                            when (dl) {
-                                is DownloadStatus.DownloadStarted -> {
-                                    totalBytes = dl.bytesToDownload
-                                    notifyListeners(
-                                        "aicoreStatus",
-                                        JSObject().apply {
-                                            put("state", "loading")
-                                            put("featureStatus", "DOWNLOADING")
-                                            put("progress", 0.0)
-                                            put("message", "Downloading Gemini Nano via Android AICore…")
-                                        },
-                                    )
-                                }
-                                is DownloadStatus.DownloadProgress -> {
-                                    val progress = if (totalBytes > 0) {
-                                        (dl.totalBytesDownloaded.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
-                                    } else {
-                                        0.0
-                                    }
-                                    notifyListeners(
-                                        "aicoreStatus",
-                                        JSObject().apply {
-                                            put("state", "loading")
-                                            put("featureStatus", "DOWNLOADING")
-                                            put("progress", progress)
-                                            put("message", "Downloading Gemini Nano via Android AICore…")
-                                        },
-                                    )
-                                }
-                                is DownloadStatus.DownloadCompleted -> {
-                                    completed = true
-                                }
-                                is DownloadStatus.DownloadFailed -> {
-                                    throw RuntimeException("AICore model download failed: ${dl.e.message}", dl.e)
-                                }
-                            }
-                        }
-                        if (completed || model.checkStatus() == FeatureStatus.AVAILABLE) {
-                            val ready = JSObject().apply {
-                                put("state", "ready")
-                                put("featureStatus", "AVAILABLE")
-                                put("loadMs", System.currentTimeMillis() - startedAt)
-                            }
-                            notifyListeners("aicoreStatus", ready)
-                            call.resolve(ready)
-                        } else {
-                            call.reject("Gemini Nano download did not complete.")
-                        }
-                    }
-                    else -> {
-                        val unavailable = featureStatusToJs(status)
-                        notifyListeners("aicoreStatus", unavailable)
-                        call.resolve(unavailable)
+                    } else {
+                        call.reject("Gemini Nano download did not complete.")
                     }
                 }
-            } catch (e: Exception) {
-                val err = JSObject().apply {
-                    put("state", "error")
-                    put("featureStatus", "UNAVAILABLE")
-                    put("message", e.message ?: "Could not load Gemini Nano via Android AICore.")
+                else -> {
+                    val unavailable = featureStatusToJs(status)
+                    notifyListeners("aicoreStatus", unavailable)
+                    call.resolve(unavailable)
                 }
-                notifyListeners("aicoreStatus", err)
-                call.resolve(err)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val err = JSObject().apply {
+                put("state", "error")
+                put("featureStatus", "UNAVAILABLE")
+                put("message", e.message ?: "Could not load Gemini Nano via Android AICore.")
+            }
+            notifyListeners("aicoreStatus", err)
+            call.resolve(err)
+        } finally {
+            aiCoreDownloadProgress = null
         }
     }
 
@@ -364,6 +400,7 @@ class SuiteLeafAndroidPlugin : Plugin() {
         FeatureStatus.DOWNLOADING -> JSObject().apply {
             put("state", "loading")
             put("featureStatus", "DOWNLOADING")
+            aiCoreDownloadProgress?.let { put("progress", it) }
             put("message", "Downloading Gemini Nano via Android AICore…")
         }
         else -> JSObject().apply {
@@ -371,18 +408,45 @@ class SuiteLeafAndroidPlugin : Plugin() {
             put("featureStatus", "UNAVAILABLE")
             put(
                 "message",
-                "Android AICore (Gemini Nano Full) is not supported on this device. Connect to a SuiteLeaf server or choose a remote endpoint.",
+                "Android AICore (Gemini Nano Full) is not supported on this device. Choose an OpenAI-compatible endpoint to use the assistant.",
             )
         }
     }
 
-    // --- Native Android SAF Open / Export & Print ---
+    // --- Native Android SAF Open / Read / Write / Export & Print ---
+
+    private fun tryPersistPermission(uri: Uri, intentFlags: Int): Boolean {
+        val wantWrite = (intentFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+        val readWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        return try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                if (wantWrite) readWrite else Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+            wantWrite
+        } catch (_: SecurityException) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: SecurityException) {
+                // Provider does not support persistable URI permissions; temporary grant still works.
+            }
+            wantWrite
+        }
+    }
 
     @PluginMethod
     fun openDocument(call: PluginCall) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
         }
         startActivityForResult(call, intent, "handleOpenDocument")
     }
@@ -394,22 +458,94 @@ class SuiteLeafAndroidPlugin : Plugin() {
             call.resolve(JSObject().apply { put("canceled", true) })
             return
         }
+        val writable = tryPersistPermission(uri, result.data?.flags ?: 0)
+        call.resolve(JSObject().apply {
+            put("uri", uri.toString())
+            put("writable", writable)
+        })
+    }
+
+    @PluginMethod
+    fun readDocumentUri(call: PluginCall) {
+        val rawUri = call.getString("uri")
+        if (rawUri.isNullOrEmpty()) {
+            call.reject("Missing document URI.")
+            return
+        }
+        val requestId = call.getString("requestId")
+        val read = DocumentRead()
+        if (requestId != null && activeDocumentReads.putIfAbsent(requestId, read) != null) {
+            call.reject("This file read is already active.")
+            return
+        }
         scope.launch {
             try {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Could not read selected file.")
-                val name = queryDisplayName(uri) ?: "document.sldoc"
-                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val uri = Uri.parse(rawUri)
+                val resolver = context.contentResolver
+                val descriptor = resolver.openAssetFileDescriptor(uri, "r", read.signal)
+                    ?: throw IllegalStateException("Could not read file from provider.")
+                val bytes = descriptor.use {
+                    it.createInputStream().use { input ->
+                        read.stream.set(input)
+                        read.signal.throwIfCanceled()
+                        input.readBytes()
+                    }
+                }
+                read.stream.set(null)
+                read.signal.throwIfCanceled()
+                val name = queryDisplayName(uri, read.signal) ?: "document.sldoc"
+                val mime = resolver.getType(uri) ?: "application/octet-stream"
+                read.signal.throwIfCanceled()
                 call.resolve(
                     JSObject().apply {
-                        put("canceled", false)
+                        put("uri", rawUri)
                         put("name", name)
                         put("mimeType", mime)
                         put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
                     },
                 )
             } catch (e: Exception) {
-                call.reject("Could not open file: ${e.message}", e)
+                call.reject("Could not read file: ${e.message}", e)
+            } finally {
+                if (requestId != null) activeDocumentReads.remove(requestId, read)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun cancelDocumentRead(call: PluginCall) {
+        val read = call.getString("requestId")?.let(activeDocumentReads::remove)
+        if (read != null) {
+            scope.launch {
+                try {
+                    read.signal.cancel()
+                } finally {
+                    runCatching { read.stream.getAndSet(null)?.close() }
+                }
+            }
+        }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun writeDocumentUri(call: PluginCall) {
+        val rawUri = call.getString("uri")
+        val base64 = call.getString("base64")
+        if (rawUri.isNullOrEmpty() || base64 == null) {
+            call.reject("Missing document URI or content.")
+            return
+        }
+        scope.launch {
+            try {
+                val uri = Uri.parse(rawUri)
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                val out = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open document for writing.")
+                out.use { it.write(bytes) }
+                call.resolve(JSObject().apply { put("ok", true) })
+            } catch (e: Exception) {
+                call.reject("Could not write file: ${e.message}", e)
             }
         }
     }
@@ -428,6 +564,11 @@ class SuiteLeafAndroidPlugin : Plugin() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = mimeType
             putExtra(Intent.EXTRA_TITLE, name)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
         }
         startActivityForResult(call, intent, "handleExportDocument")
     }
@@ -441,13 +582,20 @@ class SuiteLeafAndroidPlugin : Plugin() {
             call.resolve(JSObject().apply { put("canceled", true) })
             return
         }
+        tryPersistPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
         scope.launch {
             try {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                val out = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: context.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Could not open destination for writing.")
+                out.use { it.write(bytes) }
                 call.resolve(
                     JSObject().apply {
                         put("canceled", false)
+                        put("uri", uri.toString())
                         put("path", queryDisplayName(uri) ?: uri.toString())
                     },
                 )
@@ -472,18 +620,9 @@ class SuiteLeafAndroidPlugin : Plugin() {
         }
     }
 
-    private fun queryDisplayName(uri: Uri): String? {
-        var cursor: Cursor? = null
-        return try {
-            cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            if (cursor != null && cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) cursor.getString(idx) else null
-            } else {
-                null
-            }
-        } finally {
-            cursor?.close()
+    private fun queryDisplayName(uri: Uri, signal: CancellationSignal? = null): String? =
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null, signal)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
         }
-    }
 }

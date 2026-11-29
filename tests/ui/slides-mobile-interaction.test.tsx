@@ -20,14 +20,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const pointer = (target: Element, type: string, x = 100, y = 80) =>
+const pointer = (target: Element, type: string, x = 100, y = 80, pointerId = 1) =>
   fireEvent(
     target,
     new PointerEvent(type, {
       bubbles: true,
       cancelable: true,
-      pointerId: 1,
+      pointerId,
       pointerType: "touch",
+      isPrimary: pointerId === 1,
       clientX: x,
       clientY: y,
     }),
@@ -286,7 +287,7 @@ it("ignores short, vertical, canceled, and multi-touch swipes", () => {
   pointer(stage, "pointercancel");
   pointer(stage, "pointerup", 100, 100);
   pointer(stage, "pointerdown", 200, 100);
-  pointer(stage, "pointerdown", 210, 100);
+  pointer(stage, "pointerdown", 210, 100, 2);
   pointer(stage, "pointerup", 100, 100);
   expect(editor.active()).toBe("a");
 });
