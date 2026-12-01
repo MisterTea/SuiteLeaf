@@ -124,7 +124,7 @@ Desktop bundles are generated in `apps/desktop/out/`. Build unsigned installers 
 npm run package:desktop
 ```
 
-Outputs appear in `apps/desktop/release/`: macOS DMG/ZIP, Windows NSIS, and Linux AppImage/DEB. CI has an operating-system matrix for all three. On macOS the app is signed ad hoc, and a local package also replaces `/Applications/SuiteLeaf.app` with the new build; set `SUITELEAF_SKIP_INSTALL=1` to leave it alone (CI never installs). Notarization with a Developer ID, Windows signing, automatic updates, and publishing are not configured. Run `npm run build:desktop` again before packaging source changes.
+Outputs appear in `apps/desktop/release/`: macOS DMG/ZIP, Windows NSIS, and Linux AppImage/DEB. Local macOS packages use ad-hoc signing and replace `/Applications/SuiteLeaf.app` with the new build. Set `SUITELEAF_SKIP_INSTALL=1` to skip installation. The GitHub release workflow uses Developer ID signing and Apple notarization for macOS. See [GitHub releases and updates](docs/updates.md#github-releases-via-electron-updater) for credential setup. Run `npm run build:desktop` again before packaging source changes.
 
 The desktop executable includes a directory importer and a PowerPoint-to-PDF converter:
 

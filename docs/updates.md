@@ -32,8 +32,22 @@ End-user desktop updates are deployed through GitHub Releases using `electron-up
      repo: SuiteLeaf
      releaseType: release
    ```
-2. When packaging with `electron-builder` in CI (`npm run publish:desktop` / `--publish always` via `.github/workflows/release.yml` using `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`), release binaries and update metadata manifests (`latest.yml`, `latest-mac.yml`, etc.) are uploaded to GitHub Releases.
+2. The release workflow packages Windows and Linux with `npm run publish:desktop`. On macOS it signs and notarizes the packages before uploading them and `latest-mac.yml` to GitHub Releases.
 3. In packaged builds, `initDesktopAutoUpdater` checks for updates on launch and every 4 hours.
 4. Users can also trigger a manual check via **SuiteLeaf > Check for Updates…**.
 5. Once downloaded, users are prompted with a dialog to restart and install now or postpone until application quit.
+
+The macOS release job uses the `MACOS_CERTIFICATE_BASE64` and
+`MACOS_CERTIFICATE_PASSWORD` Actions secrets for Developer ID signing. Add
+`APPLE_ID` (the Apple Developer account email) and
+`APPLE_APP_SPECIFIC_PASSWORD` (an app-specific password for that account) as
+repository Actions secrets to enable notarization. The job reads the Apple Team
+ID from the signing certificate and stores the notarization credentials in its
+temporary keychain.
+
+The app is notarized and stapled before packaging. The job then notarizes and
+staples the signed DMG, verifies both tickets, and refreshes the DMG block map
+and `latest-mac.yml` before publishing. To rebuild only the macOS assets for an
+existing release, dispatch `release.yml` on `main` with `macos_release_tag` set
+to the release tag.
 

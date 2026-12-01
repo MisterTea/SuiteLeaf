@@ -38,6 +38,16 @@ jobs:
         with:
           ref: ${{ inputs.macos_release_tag && format('refs/tags/{0}', inputs.macos_release_tag) || github.ref }}
 
+      - name: Checkout macOS release tooling
+        if: runner.os == 'macOS'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-workflow
+          sparse-checkout: apps/desktop/scripts/refresh-dmg-update-info.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -58,16 +68,20 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npm run publish:desktop
 
-      - name: Package and verify signed macOS artifacts
+      - name: Package, notarize, and verify macOS artifacts
         if: runner.os == 'macOS'
         shell: bash
         env:
           MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           set -euo pipefail
           : "${MACOS_CERTIFICATE_BASE64:?Missing macOS signing certificate}"
           : "${MACOS_CERTIFICATE_PASSWORD:?Missing macOS signing certificate password}"
+          : "${APPLE_ID:?Missing Apple Account email for notarization}"
+          : "${APPLE_APP_SPECIFIC_PASSWORD:?Missing Apple app-specific password for notarization}"
 
           signing_dir="$(mktemp -d "$RUNNER_TEMP/suiteleaf-signing.XXXXXX")"
           keychain="$signing_dir/release.keychain-db"
@@ -107,22 +121,44 @@ jobs:
           cp /usr/bin/true "$signing_check"
           codesign --force --sign "$identity" --keychain "$keychain" --timestamp "$signing_check"
           codesign --verify -R="$requirement" "$signing_check"
+          team_id="$(codesign --display --verbose=4 "$signing_check" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          [[ "$team_id" =~ ^[A-Z0-9]{10}$ ]]
+          export APPLE_KEYCHAIN="$keychain" APPLE_KEYCHAIN_PROFILE=suiteleaf-release
+          xcrun notarytool store-credentials "$APPLE_KEYCHAIN_PROFILE" --keychain "$APPLE_KEYCHAIN" \
+            --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$team_id"
+          unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD
 
           npm run build:desktop
           CSC_KEYCHAIN="$keychain" npm exec -w @suiteleaf/desktop -- electron-builder \
             --mac --publish never "-c.mac.identity=$identity" -c.mac.type=distribution \
-            -c.forceCodeSigning=true -c.dmg.sign=true
+            -c.forceCodeSigning=true -c.mac.notarize=true -c.dmg.sign=true
 
           version="$(node -p 'require("./apps/desktop/package.json").version')"
           arch="$(node -p 'process.arch')"
           release_dir=apps/desktop/release
           app="$release_dir/mac-$arch/SuiteLeaf.app"
           dmg="$release_dir/SuiteLeaf-$version-mac-$arch.dmg"
+          xcrun stapler validate "$app"
+
+          notary_credentials=(--keychain "$APPLE_KEYCHAIN" --keychain-profile "$APPLE_KEYCHAIN_PROFILE")
+          notary_exit=0
+          result="$(xcrun notarytool submit "$dmg" "${notary_credentials[@]}" \
+            --wait --timeout 20m --output-format json)" || notary_exit=$?
+          printf '%s\n' "$result"
+          if [[ "$notary_exit" != 0 ]] || ! jq --exit-status '.status == "Accepted"' <<< "$result" >/dev/null; then
+            if submission_id="$(jq --exit-status --raw-output '.id // empty' <<< "$result")"; then
+              xcrun notarytool log "$submission_id" "${notary_credentials[@]}" || true
+            fi
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
           codesign --verify --deep --strict --verbose=2 -R="$requirement" "$app"
           codesign --verify --verbose=2 -R="$requirement" "$dmg"
           hdiutil verify "$dmg"
+          node .release-workflow/apps/desktop/scripts/refresh-dmg-update-info.mjs "$dmg"
 
-      - name: Publish signed macOS artifacts to GitHub Release
+      - name: Publish notarized macOS artifacts to GitHub Release
         if: runner.os == 'macOS' && (inputs.macos_release_tag != '' || startsWith(github.ref, 'refs/tags/v'))
         shell: bash
         env:
@@ -136,8 +172,8 @@ jobs:
           arch="$(node -p 'process.arch')"
           cd apps/desktop/release
           base="SuiteLeaf-$version-mac-$arch"
-          assets=("$base.dmg" "$base.dmg.blockmap" "$base.zip" "$base.zip.blockmap" latest-mac.yml)
-          for asset in "${assets[@]}"; do
+          assets=("$base.dmg" "$base.dmg.blockmap" "$base.zip" "$base.zip.blockmap")
+          for asset in "${assets[@]}" latest-mac.yml; do
             test -s "$asset"
           done
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
@@ -146,6 +182,7 @@ jobs:
               gh release view "$RELEASE_TAG" >/dev/null
           fi
           gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          gh release upload "$RELEASE_TAG" latest-mac.yml --clobber
 
   android:
     name: Build and publish Android APK
