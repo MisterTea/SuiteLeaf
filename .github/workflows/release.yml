@@ -10,12 +10,15 @@ on:
         description: Build only Android for signing and updater validation
         type: boolean
         default: false
+      macos_release_tag:
+        description: Rebuild and publish only macOS for an existing release tag
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.macos_release_tag && format('refs/tags/{0}', inputs.macos_release_tag) || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -25,13 +28,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(inputs.macos_release_tag != '' && '["macos-latest"]' || '["macos-latest","windows-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.macos_release_tag && format('refs/tags/{0}', inputs.macos_release_tag) || github.ref }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -43,6 +48,7 @@ jobs:
         run: npm ci
 
       - name: Build desktop application
+        if: runner.os != 'macOS'
         run: npm run build:desktop
 
       - name: Package and publish release artifacts
@@ -66,9 +72,17 @@ jobs:
           signing_dir="$(mktemp -d "$RUNNER_TEMP/suiteleaf-signing.XXXXXX")"
           keychain="$signing_dir/release.keychain-db"
           certificate="$signing_dir/release.p12"
+          intermediate="$signing_dir/DeveloperIDG2CA.cer"
+          signing_check="$signing_dir/signing-check"
+          original_keychains=()
+          while IFS= read -r path; do
+            path="${path#*\"}"
+            original_keychains+=("${path%\"}")
+          done < <(security list-keychains -d user)
           cleanup() {
+            security list-keychains -d user -s "${original_keychains[@]}"
             security delete-keychain "$keychain" >/dev/null 2>&1 || true
-            rm -f "$certificate"
+            rm -f "$certificate" "$intermediate" "$signing_check"
             rmdir "$signing_dir"
           }
           trap cleanup EXIT
@@ -76,7 +90,12 @@ jobs:
           echo "::add-mask::$keychain_password"
           printf '%s' "$MACOS_CERTIFICATE_BASE64" | base64 -D > "$certificate"
           security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
+          curl --fail --silent --show-error --location \
+            https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$intermediate"
+          security import "$intermediate" -k "$keychain"
           security import "$certificate" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
           rm "$certificate"
@@ -84,6 +103,12 @@ jobs:
 
           identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ { print $2 }')"
           [[ "$identity" =~ ^[0-9A-F]{40}$ ]]
+          requirement="anchor apple generic and certificate leaf = H\"$identity\""
+          cp /usr/bin/true "$signing_check"
+          codesign --force --sign "$identity" --keychain "$keychain" --timestamp "$signing_check"
+          codesign --verify -R="$requirement" "$signing_check"
+
+          npm run build:desktop
           CSC_KEYCHAIN="$keychain" npm exec -w @suiteleaf/desktop -- electron-builder \
             --mac --publish never "-c.mac.identity=$identity" -c.mac.type=distribution \
             -c.forceCodeSigning=true -c.dmg.sign=true
@@ -93,18 +118,17 @@ jobs:
           release_dir=apps/desktop/release
           app="$release_dir/mac-$arch/SuiteLeaf.app"
           dmg="$release_dir/SuiteLeaf-$version-mac-$arch.dmg"
-          requirement="anchor apple generic and certificate leaf = H\"$identity\""
           codesign --verify --deep --strict --verbose=2 -R="$requirement" "$app"
           codesign --verify --verbose=2 -R="$requirement" "$dmg"
           hdiutil verify "$dmg"
 
       - name: Publish signed macOS artifacts to GitHub Release
-        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'macOS' && (inputs.macos_release_tag != '' || startsWith(github.ref, 'refs/tags/v'))
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.macos_release_tag || github.ref_name }}
         run: |
           set -euo pipefail
           version="$(node -p 'require("./apps/desktop/package.json").version')"
@@ -125,6 +149,7 @@ jobs:
 
   android:
     name: Build and publish Android APK
+    if: inputs.macos_release_tag == ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
