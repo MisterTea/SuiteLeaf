@@ -46,10 +46,82 @@ jobs:
         run: npm run build:desktop
 
       - name: Package and publish release artifacts
+        if: runner.os != 'macOS'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npm run publish:desktop
+
+      - name: Package and verify signed macOS artifacts
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${MACOS_CERTIFICATE_BASE64:?Missing macOS signing certificate}"
+          : "${MACOS_CERTIFICATE_PASSWORD:?Missing macOS signing certificate password}"
+
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/suiteleaf-signing.XXXXXX")"
+          keychain="$signing_dir/release.keychain-db"
+          certificate="$signing_dir/release.p12"
+          cleanup() {
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            rm -f "$certificate"
+            rmdir "$signing_dir"
+          }
+          trap cleanup EXIT
+          keychain_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$MACOS_CERTIFICATE_BASE64" | base64 -D > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          rm "$certificate"
+          unset MACOS_CERTIFICATE_BASE64 MACOS_CERTIFICATE_PASSWORD
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ { print $2 }')"
+          [[ "$identity" =~ ^[0-9A-F]{40}$ ]]
+          CSC_KEYCHAIN="$keychain" npm exec -w @suiteleaf/desktop -- electron-builder \
+            --mac --publish never "-c.mac.identity=$identity" -c.mac.type=distribution \
+            -c.forceCodeSigning=true -c.dmg.sign=true
+
+          version="$(node -p 'require("./apps/desktop/package.json").version')"
+          arch="$(node -p 'process.arch')"
+          release_dir=apps/desktop/release
+          app="$release_dir/mac-$arch/SuiteLeaf.app"
+          dmg="$release_dir/SuiteLeaf-$version-mac-$arch.dmg"
+          requirement="anchor apple generic and certificate leaf = H\"$identity\""
+          codesign --verify --deep --strict --verbose=2 -R="$requirement" "$app"
+          codesign --verify --verbose=2 -R="$requirement" "$dmg"
+          hdiutil verify "$dmg"
+
+      - name: Publish signed macOS artifacts to GitHub Release
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./apps/desktop/package.json").version')"
+          [[ "$RELEASE_TAG" == "v$version" ]]
+          arch="$(node -p 'process.arch')"
+          cd apps/desktop/release
+          base="SuiteLeaf-$version-mac-$arch"
+          assets=("$base.dmg" "$base.dmg.blockmap" "$base.zip" "$base.zip.blockmap" latest-mac.yml)
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+          done
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --title "SuiteLeaf $version" \
+              --notes "SuiteLeaf $version for Desktop and Android." ||
+              gh release view "$RELEASE_TAG" >/dev/null
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
 
   android:
     name: Build and publish Android APK
