@@ -171,6 +171,7 @@ Agents must select the appropriate test tier to avoid wasting time running heavy
 - **Commands:**
   - Run locally using act: `act -j checks` or `act pull_request`
 - **When to use:** Used by GitHub Actions to validate pull requests. Can be run locally with `act` when diagnosing CI-specific failures.
+- **Before pushing to `main`:** Use nektos/act to run the CI checks locally with `act pull_request -W .github/workflows/ci.yml -j checks`. Push only after the checks pass.
 
 ### 4. Storyboard Tests (`npm run storyboards`)
 - **What is tested:**
