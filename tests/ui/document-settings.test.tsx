@@ -190,25 +190,60 @@ it("opens settings through the application settings action", async () => {
   expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
   expect(screen.getByText(/Files are saved in this browser/)).toBeTruthy();
 });
-it("starts with the assistant on and connects to a server from settings", async () => {
-  localStorage.removeItem("suiteleaf.ai.enabled");
+it("starts with the assistant on, lets the user pick a provider, connects to a server, and checks for updates", async () => {
+  localStorage.clear();
   reloadAiPreferences();
+  const check = vi.fn(async () => ({
+    state: "not-available" as const,
+    currentVersion: "0.1.0",
+    message: "SuiteLeaf is up to date (version 0.1.0).",
+  }));
+  window.suiteleaf = {
+    ...(window.suiteleaf ?? {}),
+    onMenu: () => () => {},
+    desktopUpdater: {
+      status: async () => ({ state: "idle", currentVersion: "0.1.0" }),
+      check,
+      install: async () => {},
+      onStatus: () => () => {},
+    },
+  } as never;
+
   render(<SettingsApp />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Settings" }));
   expect(screen.queryByRole("region", { name: "What SuiteLeaf includes" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Optional expansion" })).toBeNull();
+
   const assistant = screen.getByRole("checkbox", { name: "Assistant" }) as HTMLInputElement;
   expect(assistant.checked).toBe(true);
   expect(readAiPreferences().enabled).toBe(true);
+  expect(readAiPreferences().provider).toBe("ollama");
+
+  const providerSelect = screen.getByRole("combobox", { name: "AI Provider" }) as HTMLSelectElement;
+  expect(providerSelect.value).toBe("ollama");
+  await user.selectOptions(providerSelect, "lmstudio");
+  expect(readAiPreferences().provider).toBe("lmstudio");
+  expect(readAiPreferences().lmstudioServerUrl).toBe("http://localhost:1234");
+  expect(readAiPreferences().lmstudioModel).toBe("gemma-4-e4b");
+
+  await user.selectOptions(providerSelect, "claude");
+  expect(readAiPreferences().provider).toBe("claude");
+  expect(screen.getByLabelText("Anthropic API Key")).toBeTruthy();
+
   await user.click(assistant);
   expect(assistant.checked).toBe(false);
   expect(readAiPreferences().enabled).toBe(false);
   expect(localStorage.getItem("suiteleaf.ai.enabled")).toBe("0");
+
   await user.click(screen.getByRole("button", { name: "Connect to a server" }));
   expect(screen.getByRole("dialog", { name: "Connect to a SuiteLeaf server" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Check for updates" }));
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("SuiteLeaf is up to date (version 0.1.0).")).toBeTruthy();
 });
 it("hides connect to a server when the mode cannot be switched", () => {
   render(

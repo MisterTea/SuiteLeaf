@@ -358,6 +358,8 @@ export interface DesktopTabState {
   id: string;
   title: string;
   active: boolean;
+  /** False for the permanent Files home tab. */
+  closable: boolean;
 }
 /** In-window document tabs. Present in the desktop app. */
 export interface DesktopTabs {
@@ -470,6 +472,33 @@ export interface DesktopBridge {
   captureScreenshot?(): Promise<string>;
   /** Desktop document tabs. Each extra document is its own page in the window. */
   tabs?: DesktopTabs;
+  /** Desktop auto-updater (electron-updater against GitHub Releases). */
+  desktopUpdater?: DesktopUpdaterBridge;
+}
+
+export type DesktopUpdateState =
+  | "idle"
+  | "checking"
+  | "available"
+  | "not-available"
+  | "downloading"
+  | "downloaded"
+  | "error"
+  | "unavailable";
+
+export interface DesktopUpdateStatus {
+  state: DesktopUpdateState;
+  currentVersion: string;
+  availableVersion?: string;
+  percent?: number;
+  message?: string;
+}
+
+export interface DesktopUpdaterBridge {
+  status(): Promise<DesktopUpdateStatus>;
+  check(): Promise<DesktopUpdateStatus>;
+  install(): Promise<void>;
+  onStatus(callback: (status: DesktopUpdateStatus) => void): () => void;
 }
 
 export interface IssueData {

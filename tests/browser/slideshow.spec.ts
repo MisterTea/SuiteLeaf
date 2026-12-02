@@ -24,7 +24,7 @@ async function twoSlideDeck(page: Page) {
 const fullscreen = (page: Page) =>
   page.evaluate(() => document.fullscreenElement !== null);
 
-test("slideshow starts from the beginning, shows speaker notes, and uses real fullscreen", async ({
+test("slideshow starts from the beginning, shows speaker notes, and ends on browser fullscreen exit", async ({
   page,
   isMobile,
 }) => {
@@ -58,10 +58,9 @@ test("slideshow starts from the beginning, shows speaker notes, and uses real fu
   if (!isMobile) {
     await page.evaluate(() => document.exitFullscreen());
     await expect.poll(() => fullscreen(page)).toBe(false);
-    await expect(show).toBeVisible();
-    await expect(notes).toContainText("End of presentation");
+  } else {
+    await page.keyboard.press("Escape");
   }
-  await page.keyboard.press("Escape");
   await expect(show).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -81,6 +80,44 @@ test("Cmd/Ctrl+Enter presents from the current slide and Escape leaves fullscree
   await page.keyboard.press("Escape");
   await expect(show).toHaveCount(0);
   await expect.poll(() => fullscreen(page)).toBe(false);
+});
+
+test("hides a slide from its thumbnail menu and unhides it from the Slide menu", async ({ page }) => {
+  await twoSlideDeck(page);
+  const first = page.getByRole("option", { name: /^Slide 1\b/ });
+  const second = page.getByRole("option", { name: /^Slide 2\b/ });
+  const show = page.locator(".presenter-overlay");
+  const overlay = first.locator(".thumbnail-hidden-overlay");
+  const slideshow = page.getByRole("button", { name: "Slideshow", exact: true });
+
+  await first.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Hide slide", exact: true }).click();
+  await expect(first).toHaveAccessibleName(/Slide 1, hidden/);
+  await expect(overlay.locator("svg")).toBeVisible();
+  await expect(overlay).toHaveCSS("background-color", "rgba(255, 255, 255, 0.65)");
+  await expect(second.locator(".thumbnail-hidden-overlay")).toHaveCount(0);
+
+  await expect(page.locator(".save-status")).toContainText("Saved");
+  await page.reload();
+  await expect(overlay).toBeVisible();
+  await slideshow.click();
+  await expect(show).toContainText("Second slide");
+  const notice = show.getByRole("status").filter({ hasText: "Skipping slide 1" });
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveText("Skipping slide 1 because it’s hidden. Starting on slide 2.");
+  await expect.poll(() => fullscreen(page)).toBe(true);
+  await expect(notice).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(show).toHaveCount(0);
+
+  await first.click();
+  await page.getByRole("button", { name: "Slide", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Unhide slide", exact: true }).click();
+  await expect(overlay).toHaveCount(0);
+  await slideshow.click();
+  await expect(show).toContainText("Opening slide");
+  await expect(notice).toHaveCount(0);
+  await page.keyboard.press("Escape");
 });
 
 test("slide text scales with the slide and controls hide until the mouse moves", async ({

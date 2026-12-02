@@ -6,6 +6,7 @@ import type { AppUpdater, UpdateInfo } from "electron-updater";
 class FakeUpdater extends Emitter {
   autoDownload = false;
   autoInstallOnAppQuit = false;
+  forceDevUpdateConfig = false;
   feedUrl: unknown;
   checkForUpdates = vi.fn(async () => null);
   quitAndInstall = vi.fn();
@@ -108,6 +109,32 @@ describe("DesktopAutoUpdater", () => {
     updater.stop();
   });
 
+  it.each([false, true])("handles branded development launches (opt in: %s)", async (optIn) => {
+    const defaultApp = process.defaultApp;
+    process.defaultApp = true;
+    vi.stubEnv("SUITELEAF_UPDATE_DEV", optIn ? "1" : undefined);
+    try {
+      const updater = new DesktopAutoUpdater({
+        updater: fakeUpdater as unknown as AppUpdater,
+        appInstance: fakeApp as never,
+        dialogInstance: fakeDialog as never,
+        checkIntervalMs: 0,
+      });
+
+      expect(updater.canCheckForUpdates()).toBe(optIn);
+      expect(fakeUpdater.forceDevUpdateConfig).toBe(optIn);
+      expect(fakeUpdater.autoDownload).toBe(false);
+      expect(fakeUpdater.autoInstallOnAppQuit).toBe(false);
+      const status = await updater.checkForUpdatesFromRenderer();
+      expect(fakeUpdater.checkForUpdates).toHaveBeenCalledTimes(optIn ? 1 : 0);
+      expect(status.state).toBe(optIn ? "not-available" : "unavailable");
+    } finally {
+      if (defaultApp === undefined) delete process.defaultApp;
+      else process.defaultApp = defaultApp;
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("notifies when update is available on manual check", async () => {
     const updater = new DesktopAutoUpdater({
       updater: fakeUpdater as unknown as AppUpdater,
@@ -186,7 +213,6 @@ describe("DesktopAutoUpdater", () => {
     await Promise.resolve(); // wait for microtasks
 
     expect(fakeDialog.showMessageBox).toHaveBeenCalledWith(
-      null,
       expect.objectContaining({
         title: "Update Ready",
         message: expect.stringContaining("0.2.0"),
@@ -213,6 +239,35 @@ describe("DesktopAutoUpdater", () => {
 
     expect(fakeUpdater.quitAndInstall).not.toHaveBeenCalled();
     updater.stop();
+  });
+
+  it.each([true, false])("waits for macOS to stage the update (success: %s)", async (success) => {
+    const nativeUpdater = new Emitter();
+    const updater = new DesktopAutoUpdater({
+      updater: fakeUpdater as unknown as AppUpdater,
+      nativeUpdater: nativeUpdater as never,
+      appInstance: fakeApp as never,
+      dialogInstance: fakeDialog as never,
+      checkIntervalMs: 0,
+    });
+    fakeDialog.showMessageBox.mockResolvedValueOnce({ response: success ? 0 : 1 });
+
+    fakeUpdater.emit("update-downloaded", { version: "0.2.0" } as UpdateInfo);
+    updater.installUpdate();
+
+    expect(updater.getStatus().state).toBe("downloading");
+    expect(fakeDialog.showMessageBox).not.toHaveBeenCalled();
+    expect(fakeUpdater.quitAndInstall).not.toHaveBeenCalled();
+
+    if (success) nativeUpdater.emit("update-downloaded");
+    else fakeUpdater.emit("error", new Error("Code signature did not match"));
+    await Promise.resolve();
+
+    expect(updater.getStatus().state).toBe(success ? "downloaded" : "error");
+    expect(fakeDialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: success ? "Update Ready" : "Update Could Not Be Prepared" }),
+    );
+    expect(fakeUpdater.quitAndInstall).toHaveBeenCalledTimes(success ? 1 : 0);
   });
 
   it("supports periodic polling and can be stopped", () => {

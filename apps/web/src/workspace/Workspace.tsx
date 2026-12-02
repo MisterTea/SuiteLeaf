@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useWorkspaceViewport } from "./workspace-viewport";
 import { Link } from "react-router-dom";
 import {
@@ -26,7 +26,6 @@ import { driveName, openFromDrive } from "../drive/drive-files";
 import { CommandPalette } from "../command-palette";
 import { InstallButton } from "../InstallButton";
 import { AiButton } from "../ai/AgentSidebar";
-import { FeedbackButton } from "../feedback/FeedbackButton";
 import { useWorkspaceAiAccess } from "../ai/access";
 import { VersionHistory, VersionPreview } from "../editors/version-history";
 import { SheetVersionPreview, SlideVersionPreview } from "../editors/version-compare";
@@ -54,6 +53,7 @@ import { WorkspaceStatusToast } from "./workspace-status-toast";
 import { EditorStatusTarget } from "../editor-status-target";
 import { EditorToolbarTarget, EditorToolbarNavigationTarget, ToolbarActions } from "../editor-toolbar-actions";
 import { useDesktopTabTitle } from "../desktop-tab-bar";
+import { LeafProgress } from "../leaf-progress";
 
 export function Workspace() {
   const viewportRef = useWorkspaceViewport();
@@ -62,6 +62,10 @@ export function Workspace() {
   const [navigationTarget, setNavigationTarget] = useState<HTMLDivElement | null>(null);
   const [statusTarget, setStatusTarget] = useState<HTMLDivElement | null>(null);
   const [commentsFile, setCommentsFile] = useState<string | null>(null);
+  const [savingBeforeBack, setSavingBeforeBack] = useState(false);
+  const openSavingPopover = useCallback((element: HTMLDivElement | null) => {
+    element?.showPopover?.();
+  }, []);
   const {
     id, navigate, record, setRecord, error, setError, status, setStatus,
     syncRemedy, setSyncRemedy, locked, templateDraft, setTemplateDraft,
@@ -71,7 +75,7 @@ export function Workspace() {
     setHistoryPreview, restoreParagraph,
     driveConflict, driveDialog, setDriveDialog, shareOpen, setShareOpen,
     signUpOpen, setSignUpOpen, driveRole, othersHere, mode, cluster, canEdit,
-    describeRef, roomNotice,
+    describeRef, roomNotice, alive,
   } = ws;
   // Preserve an assistant's open-file request while its permissions load.
   useWorkspaceAiAccess(canEdit || (driveRole === null && !error));
@@ -143,6 +147,24 @@ export function Workspace() {
   const hasSlideFileComments =
     f.kind === "slide" && !!record.drive && !!driveRole && driveRole !== "local";
   const fileCommentsOpen = commentsFile === f.id;
+  const goBack = async () => {
+    if (savingBeforeBack) return;
+    const showSaving = f.kind === "slide" && canEdit && !!window.suiteleaf;
+    if (showSaving) {
+      setSavingBeforeBack(true);
+      // Yield before flushing and cloning the deck.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!alive.current) return;
+    }
+    try {
+      await save();
+      if (alive.current) navigate("/");
+    } catch {
+      // The save pipeline reports the failure and keeps the editor open.
+    } finally {
+      if (showSaving && alive.current) setSavingBeforeBack(false);
+    }
+  };
   return (
     <EditorToolbarTarget.Provider value={setToolbarTarget}>
     <EditorToolbarNavigationTarget.Provider value={setNavigationTarget}>
@@ -159,15 +181,24 @@ export function Workspace() {
           <ToolbarActions target={navigationTarget}>
           <button
             className="back"
+            type="button"
             aria-label="Back to files"
-            onClick={() =>
-              void save()
-                .then(() => navigate("/"))
-                .catch(() => {})
-            }
+            aria-disabled={savingBeforeBack || undefined}
+            onClick={() => void goBack()}
           >
             <ArrowLeft size={20} />
           </button>
+          {savingBeforeBack ? (
+            <div
+              className="workspace-saving-popover"
+              popover="manual"
+              role="status"
+              ref={openSavingPopover}
+            >
+              <LeafProgress />
+              <span>Saving content</span>
+            </div>
+          ) : null}
           </ToolbarActions>
           <div className="title-block">
             <div className="title-top-row">
@@ -272,7 +303,6 @@ export function Workspace() {
               </button>
             ) : null}
             {canEdit ? <AiButton /> : null}
-            <FeedbackButton />
             <InstallButton />
             <FullscreenButton />
             {mode.kind !== "cluster" ? (

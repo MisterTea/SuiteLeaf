@@ -79,6 +79,33 @@ for (const width of [1440, 1000]) test(`static and live text have identical geom
   }
 });
 
+test("styled bullets separated by plain newlines keep a hanging indent in the editor", async ({ page }) => {
+  await open(page, deck([{ id: "words", hang: 24, runs: [
+    { text: "• " }, { text: "First", bold: true },
+    { text: " item with enough words to wrap onto another line\n" },
+    { text: "• " }, { text: "Second", bold: true },
+    { text: " item with enough words to wrap onto another line" },
+  ] }]));
+  const box = page.locator('.slide-canvas [data-element-id="words"]');
+  const before = await geometry(box);
+  await box.locator(".element-editor").dblclick();
+  const editor = box.locator(".ProseMirror");
+  await expect(editor).toBeFocused();
+  await expect(editor.locator(".slide-bullet-slot")).toHaveCount(2);
+  const after = await geometry(box);
+  sameGeometry(before, after);
+  const markers = after.filter(glyph => glyph.char === "•");
+  const firstWord = after.find(glyph => glyph.char === "F")!;
+  const secondWord = after.find(glyph => glyph.char === "S")!;
+  expect(markers[1].x).toBeCloseTo(markers[0].x, 1);
+  expect(secondWord.x).toBeCloseTo(firstWord.x, 1);
+  expect(firstWord.x).toBeGreaterThan(markers[0].x);
+  for (const [start, end] of [[firstWord, secondWord.y], [secondWord, Infinity]] as const) {
+    const wrapped = after.find(glyph => glyph.y > start.y + start.height / 2 && glyph.y < end);
+    expect(wrapped?.x).toBeCloseTo(start.x, 1);
+  }
+});
+
 test("real typing continues symbol bullets, nests items, and survives slide undo", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -217,13 +244,15 @@ test("mixed-size Office bullets fit their box in display and editing", async ({ 
 
 test("paragraph animation badges follow their first lines as the box wraps and resizes", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await open(page, deck([{ id: "animated", x: 100, width: 400, height: 420, paragraphBuilds: [
-    { start: 1, end: 1, order: 1 }, { start: 2, end: 2, order: 2 },
+  await open(page, deck([{ id: "animated", x: 100, width: 400, height: 420,
+    animation: "appear-on-click", animationOrder: 1, paragraphBuilds: [
+    { start: 1, end: 1, order: 1, trigger: "with" }, { start: 2, end: 2, order: 2 },
   ], runs: [{ text: "" }, { text: "\n", paragraphBreak: true },
     { text: "• First item with enough words to wrap onto another line" },
     { text: "\n", paragraphBreak: true }, { text: "• Second item" }],
   }]));
   const box = page.locator('.slide-canvas [data-element-id="animated"]');
+  await expect(box.locator(".fade-on-click-mark")).toHaveText(["1", "2"]);
   for (const width of [1440, 1000]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const index of [1, 2]) {

@@ -25,7 +25,8 @@
 .cluster-menubar-actions {
   margin-left: auto;
 }
-.cluster-menubar .mail-link {
+.cluster-menubar .mail-link,
+.cluster-menubar .admin-link {
   margin: 0;
 }
 .cluster-menubar .sidebar-icon-button,
@@ -33,11 +34,30 @@
   width: 38px;
   height: 38px;
   flex: 0 0 38px;
+  margin: 0;
 }
 .cluster-menubar .account-chip {
   margin-top: 0;
-  padding: 4px 8px;
-  gap: 8px;
+  margin-left: auto;
+  padding: 0;
+  gap: 6px;
+  background: transparent;
+  color: var(--text-primary);
+}
+.cluster-menubar .account-actions button {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  flex: 0 0 38px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.cluster-menubar .account-actions button:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+  border-color: transparent;
 }
 .cluster-home .home-main {
   margin-left: 0;

@@ -73,12 +73,12 @@ test("the library searches inside files, sorts, renames and deletes in place", a
   await search.press("Escape");
   await expect(rows).toHaveCount(3);
 
-  // Newest first, then by name in either direction.
-  expect(await names()).toEqual(["Garden club talk", "Allotment rota", "Garden club newsletter"]);
-  await page.getByRole("button", { name: "Sort by name" }).click();
+  // Name ascending by default, then descending and back to ascending.
   expect(await names()).toEqual(["Allotment rota", "Garden club newsletter", "Garden club talk"]);
   await page.getByRole("button", { name: "Sort by name" }).click();
   expect(await names()).toEqual(["Garden club talk", "Garden club newsletter", "Allotment rota"]);
+  await page.getByRole("button", { name: "Sort by name" }).click();
+  expect(await names()).toEqual(["Allotment rota", "Garden club newsletter", "Garden club talk"]);
   await page.getByRole("button", { name: "Sort by last edited" }).click();
   expect(await names()).toEqual(["Garden club talk", "Allotment rota", "Garden club newsletter"]);
 

@@ -35,11 +35,13 @@ export function useShowControls(
     marpDraft,
     marpPages,
     driveItemId,
+    onError,
   }: {
     file: SlideFile;
     marpDraft: RefObject<MarpDraft | null>;
     marpPages?: MarpPages | null;
     driveItemId?: string;
+    onError: (message: string) => void;
   },
 ) {
   const {
@@ -51,6 +53,7 @@ export function useShowControls(
   const [controlsVisible, setControlsVisible] = useState(true);
   const [videoGate, setVideoGate] = useState<VideoGateState | null>(null);
   const videoAbort = useRef<AbortController | null>(null);
+  const [startNotice, setStartNotice] = useState("");
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controlsHoveredRef = useRef(false);
   const showFullscreenRef = useRef(false);
@@ -61,7 +64,16 @@ export function useShowControls(
     window.getSelection()?.removeAllRanges();
     const order = deckRef.current.slideOrder;
     const shown = (index: number) => deckRef.current.slides[order[index]]?.hidden !== true;
-    const next = startOfShow(shownSlideIndex(fromIndex, order.length, 1, shown) ?? fromIndex);
+    const first = shownSlideIndex(fromIndex, order.length, 1, shown)
+      ?? shownSlideIndex(Math.min(fromIndex - 1, order.length - 1), order.length, -1, shown);
+    if (first === null) {
+      onError("Unhide a slide before starting the slideshow.");
+      return;
+    }
+    const next = startOfShow(first);
+    setStartNotice(deckRef.current.slides[order[fromIndex]]?.hidden
+      ? `Skipping slide ${fromIndex + 1} because it’s hidden. Starting on slide ${first + 1}.`
+      : "");
     showCursorRef.current = next;
     setShowCursor(next);
     if (withNotes !== undefined) setShowSpeakerNotes(withNotes);
@@ -75,7 +87,8 @@ export function useShowControls(
     setPresenting(true);
     // Browsers only allow fullscreen from inside the click or key press.
     const root = document.documentElement;
-    if (fullscreen && !document.fullscreenElement && root.requestFullscreen) {
+    if (fullscreen && document.fullscreenElement) showFullscreenRef.current = true;
+    else if (fullscreen && root.requestFullscreen) {
       showFullscreenRef.current = true;
       root.requestFullscreen().then(
         () => {
@@ -88,7 +101,13 @@ export function useShowControls(
       );
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor state's refs and setters are stable
-  }, []);
+  }, [onError]);
+
+  useEffect(() => {
+    if (!startNotice) return;
+    const timeout = window.setTimeout(() => setStartNotice(""), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [startNotice]);
 
   const beginShow = useCallback((fromIndex: number, withNotes?: boolean, fullscreen = true) => {
     if (videoSlmediaHashes(deckRef.current).length === 0) {
@@ -214,6 +233,7 @@ export function useShowControls(
       });
     }
     setPresenting(false);
+    setStartNotice("");
     if (showFullscreenRef.current) {
       showFullscreenRef.current = false;
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -223,6 +243,7 @@ export function useShowControls(
 
   return {
     ...casting,
+    startNotice,
     controlsVisible,
     setControlsVisible,
     idleTimerRef,
@@ -279,6 +300,13 @@ export function useShowPlayback(
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor state's refs and setters are stable
   }, [presenting, presentSlideIndex, showCursor.revealed, blankScreen, timerPaused]);
+
+  useEffect(() => {
+    document.body.classList.toggle("slides-presenting", presenting);
+    return () => {
+      document.body.classList.remove("slides-presenting");
+    };
+  }, [presenting]);
 
   // Keyboard navigation and auto-hiding controls for presentation mode
   useEffect(() => {
@@ -350,32 +378,28 @@ export function useShowPlayback(
       setControlsVisible(true);
       scheduleHide();
     };
+    const onFullscreenChange = () => {
+      // The browser can consume Escape before it reaches the slideshow's key handler.
+      if (!document.fullscreenElement && showFullscreenRef.current) endShow();
+    };
     scheduleHide();
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor state's refs and setters are stable
   }, [presenting, endShow]);
 
-  // Fullscreen can be lost without an exit command (for example, when the
-  // browser or OS changes windows). Keep the show and its cursor alive;
-  // only Escape or the explicit Exit action should end the presentation.
   useEffect(() => {
     if (!presenting) return;
     overlayRef.current?.focus();
-    const onFullscreenChange = () => {
-      if (!document.fullscreenElement && showFullscreenRef.current) {
-        showFullscreenRef.current = false;
-      }
-    };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
     return () => {
-      document.removeEventListener("fullscreenchange", onFullscreenChange);
       if (showFullscreenRef.current && document.fullscreenElement) {
         showFullscreenRef.current = false;
         document.exitFullscreen().catch(() => {});

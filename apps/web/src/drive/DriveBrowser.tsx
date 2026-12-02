@@ -578,6 +578,13 @@ export function DriveBrowser({
     },
     [onOpenInNewTab],
   );
+  const opensInTab = (name: string, event: { metaKey: boolean; ctrlKey: boolean }) => {
+    if (mode !== "open") return false;
+    if (event.metaKey || event.ctrlKey) return true;
+    if (!inline || !window.suiteleaf?.tabs) return false;
+    const kind = kindFromName(name);
+    return kind === "doc" || kind === "sheet" || kind === "slide" || kind === null;
+  };
   const choose = (item: DriveItem) => {
     if (item.kind === "file" && mode === "open" && isNativeName(item.name)) {
       void open(item.name, (signal) => select(item, signal));
@@ -828,7 +835,7 @@ export function DriveBrowser({
                   className="drive-item drive-search-hit"
                   disabled={busy}
                   onClick={(e) => {
-                    if (mode === "open" && (e.metaKey || e.ctrlKey)) {
+                    if (opensInTab(hit.name, e)) {
                       e.preventDefault();
                       openInNewTab(hit);
                       return;
@@ -946,7 +953,7 @@ export function DriveBrowser({
                   disabled={busy}
                   onClick={(e) => {
                     if (view !== "trash") {
-                      if (item.kind === "file" && mode === "open" && (e.metaKey || e.ctrlKey)) {
+                      if (item.kind === "file" && opensInTab(item.name, e)) {
                         e.preventDefault();
                         openInNewTab(item);
                         return;

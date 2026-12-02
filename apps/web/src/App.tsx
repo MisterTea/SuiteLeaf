@@ -32,6 +32,8 @@ import { SharedFileRoute } from "./drive/shared-file-route";
 import { MailRoute } from "./mail/MailApp";
 import { PublicMail } from "./mail/PublicMail";
 import { DesktopTabBar } from "./desktop-tab-bar";
+import { FeedbackButton } from "./feedback/FeedbackButton";
+import { mailEnabled } from "./flags";
 
 function AppTools() {
   const { pathname } = useLocation();
@@ -39,6 +41,7 @@ function AppTools() {
     <>
       <AgentLayer />
       <DocumentSettings />
+      <FeedbackButton variant="floating" />
     </>
   );
 }
@@ -167,22 +170,17 @@ export default function App() {
               </ClusterGate>
             }
           />
-          <Route
-            path="/settings"
-            element={
-              <ClusterGate>
-                <SettingsPage />
-              </ClusterGate>
-            }
-          />
-          <Route
-            path="/mail"
-            element={
-              <ClusterGate>
-                <MailRoute />
-              </ClusterGate>
-            }
-          />
+          <Route path="/settings" element={<SettingsPage />} />
+          {mailEnabled ? (
+            <Route
+              path="/mail"
+              element={
+                <ClusterGate>
+                  <MailRoute />
+                </ClusterGate>
+              }
+            />
+          ) : null}
           <Route path="/auth-complete" element={<AuthComplete />} />
           <Route
             path="/admin"

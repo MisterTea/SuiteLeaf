@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, LogIn, Settings } from "lucide-react";
+import { ArrowLeft, Download, LogIn, RefreshCw, Settings } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import type { AndroidUpdateInfo, DocumentScanProgress, DocumentScanStatus, GoogleDriveStatus } from "@suiteleaf/core";
-import { AssistantOptIn } from "./ai/assistant-settings";
+import type { AndroidUpdateInfo, DesktopUpdateStatus, DocumentScanProgress, DocumentScanStatus, GoogleDriveStatus } from "@suiteleaf/core";
+import { AssistantOptIn, AssistantProviderSettings } from "./ai/assistant-settings";
 import { AndroidAiSettings } from "./android/AndroidAiSettings";
 import { ConnectDialog } from "./drive/SignIn";
 import { useMode } from "./mode";
@@ -40,10 +40,8 @@ export function SettingsButton() {
 
 /** Keep the native application menu available while editing a document. */
 export function DocumentSettings() {
-  const { mode } = useMode();
   const navigate = useNavigate();
   useEffect(() => {
-    if (mode.kind !== "single") return;
     const show = () => navigate("/settings");
     window.addEventListener("suiteleaf:settings", show);
     const unsubscribe = window.suiteleaf?.onMenu((action) => {
@@ -53,8 +51,94 @@ export function DocumentSettings() {
       unsubscribe?.();
       window.removeEventListener("suiteleaf:settings", show);
     };
-  }, [mode.kind, navigate]);
+  }, [navigate]);
   return null;
+}
+
+function UpdatesSection() {
+  const updater = window.suiteleaf?.desktopUpdater;
+  const [status, setStatus] = useState<DesktopUpdateStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    if (!updater) return;
+    let cancelled = false;
+    void updater.status().then((current) => {
+      if (!cancelled) setStatus(current);
+    });
+    const unsubscribe = updater.onStatus((next) => {
+      setStatus(next);
+      if (next.state !== "checking") setChecking(false);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [updater]);
+
+  const handleCheck = () => {
+    if (!updater) return;
+    setChecking(true);
+    void updater
+      .check()
+      .then((next) => setStatus(next))
+      .catch((err) =>
+        setStatus({
+          state: "error",
+          currentVersion: status?.currentVersion ?? "",
+          message: `Unable to check for updates: ${err instanceof Error ? err.message : String(err)}`,
+        }),
+      )
+      .finally(() => setChecking(false));
+  };
+
+  return (
+    <section className="settings-card" aria-labelledby="updates-title">
+      <h2 id="updates-title">Updates</h2>
+      {updater ? (
+        <>
+          <p>
+            Check GitHub Releases for a newer version of SuiteLeaf
+            {status?.currentVersion ? ` (current version ${status.currentVersion})` : ""}.
+          </p>
+          {status?.message ? (
+            <p className="settings-update-status" role="status">
+              {status.message}
+            </p>
+          ) : null}
+          {status?.state === "downloading" && typeof status.percent === "number" ? (
+            <progress max={100} value={status.percent} className="settings-update-progress" />
+          ) : null}
+          <div className="settings-actions">
+            {status?.state === "downloaded" ? (
+              <button
+                type="button"
+                onClick={() => void updater.install()}
+              >
+                <Download size={14} aria-hidden="true" />
+                Restart &amp; update
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={checking || status?.state === "checking" || status?.state === "downloading"}
+                onClick={handleCheck}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+                {checking || status?.state === "checking"
+                  ? "Checking…"
+                  : "Check for updates"}
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <p>
+          Automatic updates are available in the SuiteLeaf desktop app.
+        </p>
+      )}
+    </section>
+  );
 }
 
 export function SettingsPage() {
@@ -154,6 +238,7 @@ export function SettingsPage() {
               : "Turn the assistant on or off for this app."}
           </p>
           <AssistantOptIn />
+          <AssistantProviderSettings />
         </section>
       )}
       {!locked && !isAndroid && !cluster ? (
@@ -170,6 +255,7 @@ export function SettingsPage() {
         </section>
       ) : null}
       {connecting && !isAndroid ? <ConnectDialog onClose={() => setConnecting(false)} /> : null}
+      <UpdatesSection />
       {googleDrive ? (
         <section
           className="settings-card"

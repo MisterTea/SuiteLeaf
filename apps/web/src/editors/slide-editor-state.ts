@@ -58,6 +58,7 @@ export function useSlidesEditorState({
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
+    slideId: string;
   } | null>(null);
   const [textRevision, setTextRevision] = useState(0);
   const [historyMarks, setHistoryMarks] = useState({

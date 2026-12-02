@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { sourceValue, sourceSelection, selectSourceRange } from "../../apps/web/src/editors/slide-source-control";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import * as Y from "yjs";
 import { describe, expect, it, vi } from "vitest";
 import type { Presentation } from "../../packages/core/src";
@@ -73,6 +73,19 @@ async function onPhone(run: () => Promise<void>) {
 }
 
 describe("a MARP deck in the editor", () => {
+  it("writes replacements back to the Markdown source across slides", async () => {
+    const editor = openMarp("# Draft plan\n\n---\n\nShip the draft.");
+    await fitted(editor);
+    act(() => editor.slide().openFind("replace"));
+    const panel = within(screen.getByRole("search", { name: "Find and replace" }));
+    fireEvent.change(panel.getByRole("textbox", { name: "Find" }), { target: { value: "draft" } });
+    fireEvent.change(panel.getByRole("textbox", { name: "Replace with" }), { target: { value: "final" } });
+    fireEvent.click(panel.getByRole("button", { name: "Replace all" }));
+    expect(editor.deck().marpSource).toContain("# final plan");
+    expect(editor.deck().marpSource).toContain("Ship the final.");
+    expect(editor.onError).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])("swipes over MARP content without reordering or saving it (readOnly=%s)", async (readOnly) => onPhone(async () => {
     const editor = openMarp(SOURCE, { readOnly });
     await fitted(editor);

@@ -35,6 +35,7 @@ import { useSlideExports } from "./slide-editor-exports";
 import { useShowControls, useShowPlayback } from "./slide-editor-show";
 import { useSlidesAgentHost } from "./slide-editor-agent";
 import { useSlideEditorActions, useSlideEditorKeys } from "./slide-editor-actions";
+import { SlideFindPanel, useSlideFind } from "./slide-find-panel";
 import { useSlideClipboardPaste } from "./slide-clipboard-paste";
 import { editorCanvasHooks, SlideCanvasStage } from "./slide-editor-canvas";
 import { SlidesToolbar } from "./slide-editor-toolbar";
@@ -97,6 +98,7 @@ export default function Slides({
     anchorRef, readOnlyRef, imageInputRef, audioInputRef, videoInputRef,
   } = state;
   const { applySelection, commit, undo, redo, marpDraft } = history;
+  const find = useSlideFind(state, history);
 
   // Active slide
   const activeSlide =
@@ -217,6 +219,8 @@ export default function Slides({
 
   const [equationTarget, setEquationTarget] = useState<string | null>(null);
   const latestApi = {
+    openFind: find.openFind,
+    findAvailability: find.findAvailability,
     undo,
     redo,
     cut: cutSelection,
@@ -253,7 +257,7 @@ export default function Slides({
   });
   const deckExports = useSlideExports(state, { file, marpDraft });
   const { printing, printSlides } = deckExports;
-  const showControls = useShowControls(state, { file, marpDraft, marpPages, driveItemId });
+  const showControls = useShowControls(state, { file, marpDraft, marpPages, driveItemId, onError });
   const { beginShow, endShow, videoGate } = showControls;
   useSlidesAgentHost(state, { file, commit, applySelection, beginShow, endShow, ...deckExports });
 
@@ -301,6 +305,7 @@ export default function Slides({
     selectElement,
     revealMarkdown,
     editEquation,
+    findMatch: find.match?.field.slideId === activeSlideId ? find.match : undefined,
   });
 
   return (
@@ -352,6 +357,8 @@ export default function Slides({
           duplicateCurrentSlide={duplicateCurrentSlide}
           deleteCurrentSlide={deleteCurrentSlide}
           moveSlides={moveSlides}
+          slideHidden={ordering.slideHidden}
+          toggleSlideHidden={ordering.toggleSlideHidden}
         />
       ) : null}
       {/* Slides Toolbar */}
@@ -388,6 +395,8 @@ export default function Slides({
         }
       />
 
+      {find.panel ? <SlideFindPanel {...find.panel} /> : null}
+
       {state.panel === "animation" && activeSlide && <SlideAnimationRibbon deck={deck} slide={activeSlide}
         selectedElementId={selectedElementId} selectedKey={selectedAnimationKey} readOnly={readOnly}
         onChange={commit} onApplyEffect={applyAnimation} onPreview={animationPreview.play} playing={animationPreview.playing}
@@ -401,7 +410,12 @@ export default function Slides({
           updateElement={updateElement}
           {...textFormat}
         />
-      ) : null}
+      ) : (
+        <div
+          className="slides-toolbar slide-text-toolbar slide-text-toolbar-placeholder"
+          aria-hidden="true"
+        />
+      )}
 
       {selectedElement?.themeOverride && deck.theme && !deck.marp ? (
         <div className="theme-override-bar" role="status">
@@ -417,10 +431,6 @@ export default function Slides({
           >
             Reset to theme
           </button>
-        </div>
-      ) : selectedElement?.type === "text" && editingId !== selectedElement.id ? (
-        <div className="format-hint-bar">
-          Double-click a word to format just that word.
         </div>
       ) : null}
 

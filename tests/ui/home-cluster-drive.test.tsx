@@ -150,14 +150,14 @@ describe("ClusterHome", () => {
     const menubar = document.querySelector("header.cluster-menubar")!;
     expect(menubar).toBeTruthy();
     expect(menubar.querySelector(".logo")).toBeTruthy();
-    const mailButton = screen.getByRole("button", { name: "Mail" });
-    expect(menubar.contains(mailButton)).toBe(true);
-    expect(mailButton.getAttribute("title")).toBe("Mail");
+    expect(screen.queryByRole("button", { name: "Mail" })).toBeNull();
     expect(menubar.textContent).toContain("Admin for admin");
     expect(menubar.querySelector(".account-avatar")?.textContent).toBe("A");
     const chip = menubar.querySelector(".account-chip");
     expect(chip?.textContent).not.toContain("Ada Lovelace");
     expect(chip?.textContent).not.toContain("drive.example");
+    expect(chip?.textContent).not.toContain("Disconnect");
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
 
     const main = document.querySelector("main.home-main")!;
     expect(main.firstElementChild?.classList.contains("home-new")).toBe(true);
@@ -168,7 +168,6 @@ describe("ClusterHome", () => {
     );
     expect(headerButtons.indexOf("Import")).toBeGreaterThanOrEqual(0);
     expect(headerButtons.indexOf("AI")).toBeGreaterThan(headerButtons.indexOf("Import"));
-    expect(headerButtons.indexOf("Report a bug")).toBeGreaterThan(headerButtons.indexOf("AI"));
 
     const signOut = screen.getByRole("button", { name: "Sign out" });
     expect(signOut.textContent).toBe("");
@@ -179,7 +178,9 @@ describe("ClusterHome", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(hoisted.forgetDriveFiles).toHaveBeenCalledTimes(2));
     expect(hoisted.signOut).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect from server" }));
+    const disconnect = screen.getByRole("button", { name: "Disconnect from server" });
+    expect(disconnect.textContent).toBe("");
+    fireEvent.click(disconnect);
     await waitFor(() => expect(hoisted.disconnectFromServer).toHaveBeenCalledWith(server));
   });
 

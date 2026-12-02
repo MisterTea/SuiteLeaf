@@ -1,0 +1,81 @@
+.slide-find-panel {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  margin: 0 16px 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.slide-find-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.slide-find-controls input:not([type="checkbox"]) {
+  flex: 0 1 200px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 5px 8px;
+  background: var(--input-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.slide-find-case {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.slide-find-controls button:not(.dialog-close-btn) {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.slide-find-controls button:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+
+.slide-find-controls button:disabled {
+  opacity: 0.45;
+}
+
+.slide-find-controls .dialog-close-btn {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+}
+
+.slide-find-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.slide-find-excerpt {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.slide-find-excerpt mark {
+  background: #ffdb72;
+  color: #352800;
+}
+
+.slide-canvas .slide-find-match {
+  outline: 2px solid #b65700;
+  outline-offset: -2px;
+}

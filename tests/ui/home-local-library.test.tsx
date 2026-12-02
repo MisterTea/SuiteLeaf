@@ -266,12 +266,12 @@ describe("LocalHome in the browser", () => {
     record("sheet", "item 10", {}, "2026-10-02T10:00:00.000Z");
     record("sheet", "item 9", {}, "2026-09-02T10:00:00.000Z");
     renderHome();
-    await waitFor(() => expect(titles()).toEqual(["beta notes", "item 10", "Alpha plan", "item 9"]));
+    await waitFor(() => expect(titles()).toEqual(["Alpha plan", "beta notes", "item 9", "item 10"]));
     expect(screen.getByText(/Explore a sample:/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sort by name" }));
-    expect(titles()).toEqual(["Alpha plan", "beta notes", "item 9", "item 10"]);
-    fireEvent.click(screen.getByRole("button", { name: "Sort by name" }));
     expect(titles()).toEqual(["item 10", "item 9", "beta notes", "Alpha plan"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by name" }));
+    expect(titles()).toEqual(["Alpha plan", "beta notes", "item 9", "item 10"]);
     fireEvent.click(screen.getByRole("button", { name: "Sort by last edited" }));
     expect(titles()).toEqual(["beta notes", "item 10", "Alpha plan", "item 9"]);
     fireEvent.click(screen.getByRole("button", { name: "Sort by last edited" }));

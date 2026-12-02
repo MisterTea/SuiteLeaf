@@ -22,6 +22,8 @@ export function useSlideEditorActions(
     chosenSlides,
     duplicateCurrentSlide,
     deleteCurrentSlide,
+    slideHidden,
+    toggleSlideHidden,
     exportMarpRef,
     exportPptxRef,
     exportPngRef,
@@ -33,7 +35,7 @@ export function useSlideEditorActions(
     toggleSlideCommentPanel,
     openSlideResolved,
   }: Pick<DeckHistoryApi, "undo" | "redo" | "flushMarpDraft" | "materialize"> &
-    Pick<SlideOrderActions, "chosenSlides" | "duplicateCurrentSlide" | "deleteCurrentSlide"> &
+    Pick<SlideOrderActions, "chosenSlides" | "duplicateCurrentSlide" | "deleteCurrentSlide" | "slideHidden" | "toggleSlideHidden"> &
     Pick<
       SlideExports,
       | "exportMarpRef"
@@ -113,6 +115,8 @@ export function useSlideEditorActions(
           Math.max(0, deckRef.current.slideOrder.indexOf(activeSlideId)),
         ),
       slideActions: {
+        openFind: (mode) => api.current.openFind(mode),
+        findAvailability: (mode) => api.current.findAvailability(mode),
         undo: () => api.current.undo(),
         redo: () => api.current.redo(),
         cut: () => api.current.cut(),
@@ -128,6 +132,8 @@ export function useSlideEditorActions(
         newSlide: () => api.current.newSlide(),
         duplicate: () => api.current.duplicate(),
         deleteSlides: () => api.current.deleteSlides(),
+        slideHidden,
+        toggleSlideHidden: () => toggleSlideHidden(),
         move: (where) => api.current.move(where),
         toggleBold: () => api.current.toggleBold(),
         toggleItalic: () => api.current.toggleItalic(),
@@ -200,6 +206,16 @@ export function useSlideEditorKeys(
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (presentingRef.current || handoutsRef.current) return;
+      if (!e.defaultPrevented && (e.metaKey || e.ctrlKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        const findMode = key === "f" && !e.shiftKey ? "find" : key === "h" && e.shiftKey ? "replace" : null;
+        if (findMode && api.current.findAvailability(findMode) === true &&
+          !(e.target instanceof Element && e.target.closest("dialog, [role='dialog'], [data-own-shortcuts]"))) {
+          e.preventDefault();
+          api.current.openFind(findMode);
+          return;
+        }
+      }
       if (e.key === "Escape") {
         setContextMenu(null);
         const editing = editingRef.current;

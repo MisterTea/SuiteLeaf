@@ -744,6 +744,51 @@ describe("DriveBrowser", () => {
     delete window.suiteleaf;
   });
 
+  it("opens documents, sheets, and slides in desktop tabs on a normal click", async () => {
+    const open = vi.fn().mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    window.suiteleaf = { tabs: { open } } as unknown as NonNullable<typeof window.suiteleaf>;
+    try {
+      render(<DriveBrowser mode="open" inline onOpen={onOpen} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Plan.sldoc" }));
+      fireEvent.click(screen.getByRole("button", { name: "Budget.slsheet" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pitch.slslides" }));
+      expect(open.mock.calls).toEqual([
+        ["/shared/doc", "Plan.sldoc"],
+        ["/shared/sheet", "Budget.slsheet"],
+        ["/shared/deck", "Pitch.slslides"],
+      ]);
+      expect(onOpen).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Beds", exact: true }));
+      await screen.findByRole("button", { name: "Rows.sldoc" });
+      expect(open).toHaveBeenCalledTimes(3);
+    } finally {
+      delete window.suiteleaf;
+    }
+  });
+
+  it("opens a desktop tab from a search result and keeps the Open dialog's callback", async () => {
+    drive.search.mockResolvedValueOnce([{ id: "doc", name: "Plan.sldoc", parentName: "My Drive", snippet: "" }]);
+    const open = vi.fn().mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    window.suiteleaf = { tabs: { open } } as unknown as NonNullable<typeof window.suiteleaf>;
+    try {
+      const browser = render(<DriveBrowser mode="open" inline onOpen={onOpen} />);
+      fireEvent.change(screen.getByLabelText("Search SuiteDrive"), { target: { value: "plan" } });
+      fireEvent.click(await within(screen.getByRole("list")).findByRole("button", { name: /Plan\.sldoc/ }));
+      expect(open).toHaveBeenCalledWith("/shared/doc", "Plan.sldoc");
+      expect(onOpen).not.toHaveBeenCalled();
+      browser.unmount();
+
+      render(<DriveBrowser mode="open" onOpen={onOpen} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Plan.sldoc" }));
+      expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "doc" }), expect.any(AbortSignal));
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      delete window.suiteleaf;
+    }
+  });
+
   it("opens a desktop tab instead of a browser window when the desktop tab api exists", async () => {
     const open = vi.fn().mockResolvedValue(undefined);
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);

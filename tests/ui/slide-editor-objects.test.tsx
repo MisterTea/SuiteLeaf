@@ -380,7 +380,7 @@ describe("formatting the selection", () => {
     pick("t");
     fireEvent.click(screen.getByRole("button", { name: "Reset to theme" }));
     expect(editor.elements("a")[0].themeOverride).toBeFalsy();
-    expect(screen.getByText("Double-click a word to format just that word.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset to theme" })).toBeNull();
   });
 });
 

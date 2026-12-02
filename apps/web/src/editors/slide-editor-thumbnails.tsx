@@ -1,6 +1,6 @@
 import { useEffect, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { Link } from "react-router-dom";
-import { Blend, ChevronDown, ChevronUp, Copy, Plus, Trash2 } from "lucide-react";
+import { Ban, Blend, ChevronDown, ChevronUp, Copy, Plus, Trash2 } from "lucide-react";
 import {
   canDeleteSlides,
   canMove,
@@ -116,10 +116,13 @@ export function SlideContextMenu({
   duplicateCurrentSlide,
   deleteCurrentSlide,
   moveSlides,
+  slideHidden,
+  toggleSlideHidden,
 }: {
-  contextMenu: { x: number; y: number };
-  setContextMenu: (menu: { x: number; y: number } | null) => void;
-} & Pick<SlideOrderActions, "duplicateCurrentSlide" | "deleteCurrentSlide" | "moveSlides">) {
+  contextMenu: NonNullable<SlidesEditorState["contextMenu"]>;
+  setContextMenu: (menu: null) => void;
+} & Pick<SlideOrderActions, "duplicateCurrentSlide" | "deleteCurrentSlide" | "moveSlides" | "slideHidden" | "toggleSlideHidden">) {
+  const hidden = slideHidden(contextMenu.slideId);
   return (
     <div
       id="slide-context-menu"
@@ -150,6 +153,18 @@ export function SlideContextMenu({
       >
         <span className="menu-item-label">Delete slide</span>
         <span className="menu-item-keys">Delete</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="menu-item"
+        disabled={hidden === undefined}
+        onClick={() => {
+          setContextMenu(null);
+          toggleSlideHidden(contextMenu.slideId);
+        }}
+      >
+        <span className="menu-item-label">{hidden ? "Unhide slide" : "Hide slide"}</span>
       </button>
       <button
         type="button"
@@ -349,7 +364,8 @@ export function SlideThumbnails({
       >
         {deck.slideOrder.map((id, index) => {
           const slide = deck.slides[id];
-          const summary = (deck as { slideSummaries?: Record<string, { title?: string; thumbUrl?: string }> }).slideSummaries?.[id];
+          const summary = (deck as { slideSummaries?: Record<string, { title?: string; thumbUrl?: string; hidden?: boolean }> }).slideSummaries?.[id];
+          const hidden = (slide ? slide.hidden : summary?.hidden) === true;
           const isActive = id === activeSlideId;
           const isChosen = selectedSlideIds.includes(id);
           const heading =
@@ -366,7 +382,7 @@ export function SlideThumbnails({
                 ? "drop-after"
                 : "";
 
-          const label = `Slide ${index + 1}${slide?.transition && slide.transition.type !== "none" ? `, ${slide.transition.type} transition` : ""}${heading ? `: ${heading}` : ""}`;
+          const label = `Slide ${index + 1}${hidden ? ", hidden" : ""}${slide?.transition && slide.transition.type !== "none" ? `, ${slide.transition.type} transition` : ""}${heading ? `: ${heading}` : ""}`;
           const rowProps = {
             role: "option" as const,
             "data-slide-id": id,
@@ -417,6 +433,11 @@ export function SlideThumbnails({
                     </div>
                   )}
                 </div>
+                {hidden ? (
+                  <span className="thumbnail-hidden-overlay" aria-hidden="true">
+                    <Ban size={20} />
+                  </span>
+                ) : null}
                 {slide?.transition && slide.transition.type !== "none" ? (
                   <span
                     className="thumbnail-transition"
@@ -485,6 +506,7 @@ export function SlideThumbnails({
                   applySelection(id, [id], null);
                 }
                 setContextMenu({
+                  slideId: id,
                   x: Math.max(8, Math.min(e.clientX, window.innerWidth - 230)),
                   y: Math.max(8, Math.min(e.clientY, window.innerHeight - 210)),
                 });

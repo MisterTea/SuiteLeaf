@@ -79,11 +79,6 @@ html.desktop-tabs .agent-sidebar {
   padding: 0;
   flex: 0 0 28px;
 }
-.desktop-tab-new {
-  width: 32px;
-  flex: 0 0 32px;
-  justify-content: center;
-}
 @media print {
   .desktop-tab-bar {
     display: none !important;

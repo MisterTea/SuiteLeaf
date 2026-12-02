@@ -265,22 +265,234 @@ export function SignInScreen({
   );
 }
 
-/** Single-node mode: switch this app to a SuiteLeaf server. */
+/** Single-node mode: connect and authenticate to a SuiteLeaf server before switching modes. */
 export function ConnectDialog({ onClose }: { onClose: () => void }) {
   const [url, setUrl] = useState("");
+  const [serverUrl, setServerUrl] = useState<string | null>(null);
+  const [available, setAvailable] = useState<AuthProviders | null>(null);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [form, setForm] = useState({
+    identifier: "",
+    password: "",
+    name: "",
+    email: "",
+    username: "",
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const submit = async (e: FormEvent) => {
+
+  const field = (key: keyof typeof form) => ({
+    value: form[key],
+    onChange: (e: { target: { value: string } }) =>
+      setForm((f) => ({ ...f, [key]: e.target.value })),
+  });
+
+  const submitServer = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await switchMode({ kind: "cluster", serverUrl: await probeServer(url) });
+      const resolved = await probeServer(url);
+      if (getSession()?.url === resolved) {
+        await switchMode({ kind: "cluster", serverUrl: resolved });
+        return;
+      }
+      const prov = await loadProviders(resolved);
+      setServerUrl(resolved);
+      setAvailable(prov);
+      setBusy(false);
     } catch (e) {
       setError(message(e));
       setBusy(false);
     }
   };
+
+  const submitAuth = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!serverUrl) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (authMode === "signin") {
+        await signIn(serverUrl, form.identifier.trim(), form.password);
+      } else {
+        await signUp(serverUrl, {
+          name: form.name.trim() || form.username.trim() || form.email.trim(),
+          email: form.email.trim(),
+          username: form.username.trim(),
+          password: form.password,
+        });
+      }
+      await switchMode({ kind: "cluster", serverUrl });
+    } catch (e) {
+      setError(message(e));
+      setBusy(false);
+    }
+  };
+
+  const social = (provider: string) => {
+    if (!serverUrl) return;
+    void (async () => {
+      setBusy(true);
+      setError("");
+      try {
+        const start = socialStartUrl(serverUrl, provider);
+        if (window.suiteleaf?.authWindow) {
+          const token = await window.suiteleaf.authWindow(start);
+          if (token) {
+            await completeHandoff(serverUrl, token);
+            await switchMode({ kind: "cluster", serverUrl });
+            return;
+          }
+          setBusy(false);
+        } else {
+          await switchMode({ kind: "cluster", serverUrl });
+          window.location.href = start;
+        }
+      } catch (e) {
+        setError(message(e));
+        setBusy(false);
+      }
+    })();
+  };
+
+  if (serverUrl) {
+    const host = new URL(serverUrl).host;
+    return (
+      <div className="modal-overlay" onClick={onClose}>
+        <form
+          className="gdocs-dialog node-dialog sign-in-card"
+          role="dialog"
+          aria-label="Sign in to SuiteLeaf"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.key === "Escape" && onClose()}
+          onSubmit={(e) => void submitAuth(e)}
+        >
+          <div className="dialog-header">
+            <h2>
+              {authMode === "signin" ? "Sign in" : "Create an account"}
+              <small>{host}</small>
+            </h2>
+            <button
+              type="button"
+              className="dialog-close-btn"
+              aria-label="Close"
+              onClick={onClose}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <div className="dialog-body">
+            {available?.providers.length ? (
+              <div className="provider-buttons">
+                {available.providers.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className="provider-button"
+                    disabled={busy}
+                    onClick={() => social(p)}
+                  >
+                    Continue with {providerLabels[p] ?? p}
+                  </button>
+                ))}
+                <span className="provider-divider">or</span>
+              </div>
+            ) : null}
+            {authMode === "signin" ? (
+              <div className="floating-field">
+                <label htmlFor="connect-identifier">Email or username</label>
+                <input
+                  id="connect-identifier"
+                  autoComplete="username"
+                  autoFocus
+                  required
+                  {...field("identifier")}
+                />
+              </div>
+            ) : (
+              <>
+                <div className="floating-field">
+                  <label htmlFor="connect-name">Name</label>
+                  <input id="connect-name" autoComplete="name" {...field("name")} />
+                </div>
+                <div className="floating-field">
+                  <label htmlFor="connect-email">Email</label>
+                  <input
+                    id="connect-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    {...field("email")}
+                  />
+                </div>
+                <div className="floating-field">
+                  <label htmlFor="connect-username">Username (optional)</label>
+                  <input
+                    id="connect-username"
+                    autoComplete="username"
+                    pattern="[A-Za-z0-9_.]{3,30}"
+                    {...field("username")}
+                  />
+                </div>
+              </>
+            )}
+            <div className="floating-field">
+              <label htmlFor="connect-password">Password</label>
+              <input
+                id="connect-password"
+                type="password"
+                autoComplete={
+                  authMode === "signin" ? "current-password" : "new-password"
+                }
+                minLength={8}
+                required
+                {...field("password")}
+              />
+            </div>
+            {error ? (
+              <p className="dialog-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
+          <div className="dialog-footer">
+            <button
+              type="button"
+              className="dialog-text-btn"
+              disabled={busy}
+              onClick={() => {
+                setServerUrl(null);
+                setAvailable(null);
+                setError("");
+              }}
+            >
+              Change server
+            </button>
+            <button
+              type="button"
+              className="dialog-text-btn"
+              hidden={available?.inviteOnly}
+              onClick={() => {
+                setAuthMode(authMode === "signin" ? "signup" : "signin");
+                setError("");
+              }}
+            >
+              {authMode === "signin" ? "Create an account" : "I have an account"}
+            </button>
+            <button type="submit" className="dialog-primary-btn" disabled={busy}>
+              {busy
+                ? "Working…"
+                : authMode === "signin"
+                  ? "Sign in"
+                  : "Create account"}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <form
@@ -289,7 +501,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
         aria-label="Connect to a SuiteLeaf server"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
-        onSubmit={(e) => void submit(e)}
+        onSubmit={(e) => void submitServer(e)}
       >
         <div className="dialog-header">
           <h2>Connect to a SuiteLeaf server</h2>

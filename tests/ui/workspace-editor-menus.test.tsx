@@ -21,7 +21,7 @@ function recording(overrides: Record<string, Record<string, unknown>> = {}) {
       get(target, key) {
         if (typeof key !== "string") return undefined;
         if (key in target) return target[key];
-        if (/Reason$|State$|^slideNumbers$|^hasFilter$/.test(key)) return () => undefined;
+        if (/Reason$|State$|Availability$|^slideNumbers$|^hasFilter$/.test(key)) return () => undefined;
         return (...args: unknown[]) => {
           calls.push(`${name}.${key}(${args.map((a) => JSON.stringify(a)).join(",")})`);
         };
@@ -296,7 +296,7 @@ describe("spreadsheet menus", () => {
 
 describe("presentation menus", () => {
   it("send each command to the presentation editor", async () => {
-    const { calls, ref } = recording();
+    const { calls, ref } = recording({ slide: { slideHidden: () => false } });
     render(
       <CommandPalette kind="slide">
         <div className="file-menu">
@@ -310,6 +310,8 @@ describe("presentation menus", () => {
       ["Edit › Cut", "slide.cut()"],
       ["Edit › Copy", "slide.copy()"],
       ["Edit › Paste", "slide.paste()"],
+      ["Edit › Find", 'slide.openFind("find")'],
+      ["Edit › Find and replace", 'slide.openFind("replace")'],
       ["View › Slideshow", "present()"],
       ["View › Presenter view", "slide.presenterView()"],
       ["View › Print preview", "print()"],
@@ -338,6 +340,7 @@ describe("presentation menus", () => {
       ["Slide › New slide", "slide.newSlide()"],
       ["Slide › Duplicate slide", "slide.duplicate()"],
       ["Slide › Delete slide", "slide.deleteSlides()"],
+      ["Slide › Toggle slide visibility", "slide.toggleSlideHidden()"],
       ["Slide › Move up", 'slide.move("up")'],
       ["Slide › Move down", 'slide.move("down")'],
       ["Slide › Move to start", 'slide.move("start")'],

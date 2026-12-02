@@ -484,6 +484,7 @@ export function useDeckHistory(
       redo: !!draft && draft.index < draft.steps.length - 1,
     } : state.historyMarks,
     editText,
+    finishText,
     refreshMarks,
     applyDeck,
     applySelection,

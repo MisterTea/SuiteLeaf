@@ -55,16 +55,27 @@ for (const [width, locked] of [[320, false], [320, true], [390, true], [700, tru
     await expect(page.locator(".sidebar")).toHaveCount(0);
     const menubar = page.locator("header.cluster-menubar");
     await expect(menubar).toBeVisible();
+    await expect(menubar.getByRole("button", { name: "Mail" })).toHaveCount(0);
+    const adminBtn = menubar.getByRole("button", { name: "Admin" });
+    const logo = menubar.locator(".logo");
+    const chip = menubar.locator(".account-chip");
+    await expect(adminBtn).toBeVisible();
+    const logoBox = (await logo.boundingBox())!;
+    const adminBox = (await adminBtn.boundingBox())!;
+    const chipBox = (await chip.boundingBox())!;
+    const centerY = (box: { y: number; height: number }) => box.y + box.height / 2;
+    expect(Math.abs(centerY(adminBox) - centerY(logoBox))).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(centerY(chipBox) - centerY(logoBox))).toBeLessThanOrEqual(1.5);
     const newBtn = page.getByRole("button", { name: "New", exact: true });
     await expect(newBtn).toBeVisible();
     const menubarBox = (await menubar.boundingBox())!;
     const newBox = (await newBtn.boundingBox())!;
     expect(newBox.y).toBeGreaterThanOrEqual(menubarBox.y + menubarBox.height - 1);
 
-    // AI and bug buttons are to the right of the Import button
+    // AI button is to the right of the Import button; bug button floats at bottom-right
     const importBtn = page.getByRole("button", { name: "Import" });
     const aiBtn = page.locator(".file-section > header .ai-button");
-    const bugBtn = page.locator(".file-section > header .debug-button");
+    const bugBtn = page.locator(".debug-button-floating");
     await expect(importBtn).toBeVisible();
     await expect(aiBtn).toBeVisible();
     await expect(bugBtn).toBeVisible();
@@ -72,7 +83,8 @@ for (const [width, locked] of [[320, false], [320, true], [390, true], [700, tru
     const aiBox = (await aiBtn.boundingBox())!;
     const bugBox = (await bugBtn.boundingBox())!;
     expect(aiBox.x).toBeGreaterThanOrEqual(importBox.x + importBox.width - 1);
-    expect(bugBox.x).toBeGreaterThanOrEqual(aiBox.x + aiBox.width - 1);
+    expect(bugBox.x + bugBox.width).toBeGreaterThan(width - 40);
+    expect(bugBox.y + bugBox.height).toBeGreaterThan(700 - 40);
 
     // Top menubar controls stay in viewport and fit without horizontal overflow
     const settings = menubar.getByRole("button", { name: "Settings", exact: true });

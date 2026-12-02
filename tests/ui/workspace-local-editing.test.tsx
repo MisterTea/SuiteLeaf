@@ -594,6 +594,36 @@ describe("Workspace on the desktop", () => {
     } as never;
   });
 
+  it("shows saving progress while leaving Slides and clears it on failure or success", async () => {
+    const plan = store("slide");
+    await open(plan);
+    const back = screen.getByRole("button", { name: "Back to files" });
+    const firstSave = Promise.withResolvers<void>();
+    fake.actions!.flush.mockReturnValueOnce(firstSave.promise);
+    fireEvent.click(back);
+    expect(screen.getByText("Saving content")).toBeTruthy();
+    expect(back.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(back);
+    await waitFor(() => expect(fake.actions!.flush).toHaveBeenCalledTimes(1));
+
+    fake.failSave = "Could not save the presentation.";
+    await act(async () => firstSave.resolve());
+    expect((await screen.findByRole("alert")).textContent).toContain(fake.failSave);
+    expect(screen.queryByText("Saving content")).toBeNull();
+    expect(back.hasAttribute("aria-disabled")).toBe(false);
+    expect(paths.at(-1)).toBe(`/file/${plan.file.id}`);
+
+    fake.failSave = null;
+    const retry = Promise.withResolvers<void>();
+    fake.actions!.flush.mockReturnValueOnce(retry.promise);
+    fireEvent.click(back);
+    expect(screen.getByText("Saving content")).toBeTruthy();
+    await waitFor(() => expect(fake.actions!.flush).toHaveBeenCalledTimes(2));
+    await act(async () => retry.resolve());
+    expect(await screen.findByText("Somewhere else")).toBeTruthy();
+    expect(screen.queryByText("Saving content")).toBeNull();
+  });
+
   it("names the button Save As and exports a native copy", async () => {
     const plan = store();
     await open(plan);

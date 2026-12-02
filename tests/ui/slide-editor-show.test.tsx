@@ -209,12 +209,24 @@ describe("the slideshow", () => {
     }
   });
 
-  it("survives fullscreen loss without losing its place and leaves fullscreen on explicit exit", async () => {
+  it("does not start the slideshow when every slide is hidden", () => {
+    const editor = threeSlides({
+      edit: (deck) => {
+        for (const slide of Object.values(deck.slides)) slide.hidden = true;
+      },
+    });
+    act(() => editor.actions().present!());
+    expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
+    expect(editor.onError).toHaveBeenCalledWith("Unhide a slide before starting the slideshow.");
+  });
+
+  it("ends when the browser exits fullscreen and keeps the show open for the audience screen", async () => {
     const root = document.documentElement;
     let full: Element | null = null;
     Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => full });
     const exit = vi.fn(async () => {
       full = null;
+      document.dispatchEvent(new Event("fullscreenchange"));
     });
     Object.assign(document, { exitFullscreen: exit });
     root.requestFullscreen = vi.fn(async () => {
@@ -231,20 +243,32 @@ describe("the slideshow", () => {
       expect(counter()).toBe("Slide 2 of 3");
       full = null;
       act(() => void document.dispatchEvent(new Event("fullscreenchange")));
-      fireEvent.blur(window);
-      act(() => void document.dispatchEvent(new Event("visibilitychange")));
-      expect(counter()).toBe("Slide 2 of 3");
-      expect(root.requestFullscreen).toHaveBeenCalledTimes(1);
-      press("ArrowRight");
-      expect(counter()).toBe("Slide 3 of 3");
-      fireEvent.click(control(/Exit/));
       expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
       expect(exit).not.toHaveBeenCalled();
 
+      // A slideshow launched while the editor is already fullscreen owns that exit too.
+      full = root;
       act(() => editor.actions().present!());
       await act(async () => {});
+      expect(root.requestFullscreen).toHaveBeenCalledTimes(1);
       press("Escape");
-      expect(exit).toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
+
+      vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = vi.fn(() => "blob:audience");
+        static revokeObjectURL = vi.fn();
+      });
+      vi.spyOn(window, "open").mockReturnValue({
+        closed: false, location: { replace: vi.fn() },
+      } as unknown as Window);
+      act(() => editor.actions().present!());
+      await act(async () => {});
+      press("ArrowRight");
+      fireEvent.click(control("Audience screen"));
+      expect(exit).toHaveBeenCalledTimes(2);
+      expect(counter()).toBe("Slide 2 of 3");
+      fireEvent.click(control(/Exit/));
 
       root.requestFullscreen = vi.fn(async () => {
         throw new Error("denied");
@@ -252,7 +276,7 @@ describe("the slideshow", () => {
       act(() => editor.actions().present!());
       await act(async () => {});
       fireEvent.click(control(/Exit/));
-      expect(exit).toHaveBeenCalledTimes(1);
+      expect(exit).toHaveBeenCalledTimes(2);
     } finally {
       delete (document as { fullscreenElement?: unknown }).fullscreenElement;
       delete (document as { exitFullscreen?: unknown }).exitFullscreen;

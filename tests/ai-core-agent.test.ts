@@ -49,6 +49,7 @@ let modelId = "gemma-4-e4b";
 vi.mock("../apps/web/src/ai/backend", () => ({
   formatModelId: () => modelId,
   localModel: () => fake,
+  usesPiProviderStream: () => false,
   onAiRuntimeChanged: (l: () => void) => {
     runtime.add(l);
     return () => void runtime.delete(l);

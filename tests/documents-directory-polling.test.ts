@@ -91,6 +91,35 @@ it("forwards scan progress when a directory change asks for it", async () => {
   }
 });
 
+it("does not queue a poll of the old folder behind a folder change", async () => {
+  vi.useFakeTimers();
+  vi.mocked(watch).mockImplementation(() => {
+    throw new Error("Unsupported");
+  });
+  const syncFolder = vi.fn().mockResolvedValue(false);
+  const directory = new DocumentsDirectory(
+    { syncFolder } as unknown as FileStore,
+    vi.fn(),
+  );
+  const first = resolve("old-folder");
+  const second = resolve("new-folder");
+  try {
+    await directory.set(first);
+    const scan = Promise.withResolvers<boolean>();
+    syncFolder.mockClear();
+    syncFolder.mockReturnValueOnce(scan.promise);
+    const switching = directory.set(second);
+    await vi.advanceTimersByTimeAsync(16000);
+    expect(syncFolder).toHaveBeenCalledExactlyOnceWith(second, first, undefined, { signal: expect.any(AbortSignal) });
+    scan.resolve(true);
+    await switching;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(syncFolder).toHaveBeenLastCalledWith(second, undefined, undefined, { signal: expect.any(AbortSignal) });
+  } finally {
+    directory.close();
+  }
+});
+
 it("still rejects an unreadable initial directory without starting polling", async () => {
   vi.useFakeTimers();
   vi.mocked(watch).mockImplementation(() => {

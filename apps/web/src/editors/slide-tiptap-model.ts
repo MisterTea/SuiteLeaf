@@ -57,19 +57,40 @@ function splitAt(runs: TextRun[], at: number): [TextRun[], TextRun[]] {
 /** Keep Office paragraph metadata separate from inline formatting. */
 export function slideRunsToDocument(runs: readonly TextRun[]): JSONContent {
   const paragraphs: { runs: TextRun[]; breakRun: TextRun | null }[] = [];
+  let line: TextRun[] = [];
+  let softBreak: TextRun | undefined;
+  const appendLine = () => {
+    const paragraph = paragraphs.at(-1);
+    // Legacy lists use ordinary newlines. Inspect the whole next line because
+    // the newline, marker and styled words can be in different runs.
+    if (softBreak && markerLength(line)) {
+      const first = line.find(run => run.text)!;
+      paragraphs.push({ runs: line, breakRun: { ...paragraphAttributes(first), text: "\n", paragraphBreak: true } });
+    } else if (paragraph) {
+      if (softBreak) paragraph.runs.push(softBreak);
+      paragraph.runs.push(...line);
+    }
+    line = [];
+    softBreak = undefined;
+  };
   for (const run of runs) {
-    if (run.paragraphBreak && run.text === "\n") paragraphs.push({ runs: [], breakRun: run });
-    else {
-      if (!paragraphs.length) paragraphs.push({ runs: [], breakRun: null });
-      if (!run.text) paragraphs.at(-1)!.runs.push(run);
-      // Legacy typed lists store their item boundaries as ordinary newlines.
-      const parts = run.text.split(/(\n)/);
-      for (let i = 0; i < parts.length; i++) {
-        if (parts[i] === "\n" && markerLength([{ ...run, text: parts.slice(i + 1).join("") }])) paragraphs.push({ runs: [], breakRun: { text: "\n", paragraphBreak: true } });
-        else if (parts[i]) paragraphs.at(-1)!.runs.push({ ...run, text: parts[i] });
+    if (run.paragraphBreak && run.text === "\n") {
+      appendLine();
+      paragraphs.push({ runs: [], breakRun: run });
+      continue;
+    }
+    if (!paragraphs.length) paragraphs.push({ runs: [], breakRun: null });
+    if (!run.text) line.push(run);
+    for (const part of run.text.split(/(\n)/)) {
+      if (part === "\n") {
+        appendLine();
+        softBreak = { ...run, text: part };
+      } else if (part) {
+        line.push({ ...run, text: part });
       }
     }
   }
+  appendLine();
   // Office's first paragraph marker opens its first slot; it is not a blank
   // paragraph before that slot. Keep a block for genuinely empty documents.
   if (!paragraphs.length) paragraphs.push({ runs: [], breakRun: null });

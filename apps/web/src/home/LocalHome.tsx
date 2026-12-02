@@ -42,7 +42,6 @@ import { formsEnabled } from "../flags";
 import { useAgentHost } from "../ai/host";
 import { InstallButton } from "../InstallButton";
 import { AiButton } from "../ai/AgentSidebar";
-import { FeedbackButton } from "../feedback/FeedbackButton";
 import { SettingsButton } from "../document-settings";
 import { homeSnapshot, homeTools, type HomeAgentContext } from "../ai/tools/files";
 import { connectTools } from "../ai/tools/cluster";
@@ -93,8 +92,8 @@ export function LocalHome() {
     [filter, setFilter] = useState<LibraryFilter>("all"),
     [opened, setOpened] = useState(readOpened),
     [sort, setSort] = useState<{ by: "name" | "edited"; desc: boolean }>({
-      by: "edited",
-      desc: true,
+      by: "name",
+      desc: false,
     }),
     [renaming, setRenaming] = useState<FileRecord | null>(null),
     [forever, setForever] = useState<FileRecord | null>(null),
@@ -595,7 +594,6 @@ export function LocalHome() {
           <span className="version">OPEN SOURCE · v0.1</span>
           <div className="home-app-buttons">
             <AiButton />
-            <FeedbackButton />
             <InstallButton />
             <SettingsButton />
           </div>

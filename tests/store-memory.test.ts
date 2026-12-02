@@ -220,6 +220,16 @@ it("migrates legacy JSON drafts and restores them from storage", async () => {
   );
   const store = await openStore();
   expect((await store.list())[0].file.content).toBeUndefined();
-  expect((await store.get(draft.id))?.file).toEqual(draft);
+  expect(await store.get(draft.id)).toMatchObject({ file: draft });
   expect((await (await openStore()).get(draft.id))?.file).toEqual(draft);
+});
+
+it("computes fileSignature from ino, size, and mtimeMs so cloud mount dev/ctime changes do not bust the cache", async () => {
+  const { stat } = await import("node:fs/promises");
+  const path = join(docs, "cloud.sldoc");
+  await writeFile(path, serializeFile(createFile("doc", "Cloud")));
+  const info = await stat(path);
+  expect(await catalog.fileSignature(path)).toBe(
+    [info.ino, info.size, info.mtimeMs].join(":"),
+  );
 });

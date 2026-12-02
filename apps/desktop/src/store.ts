@@ -431,7 +431,7 @@ export class FileStore {
       const dirs: string[] = [];
       const files: string[] = [];
       const found = new Map<string, { file: FileRecord["file"]; hash: string }>();
-      // A rebuild re-reads every document and forgets catalog entries from other folders.
+      // A rebuild re-reads every document. Regular scans can reuse entries inside this root.
       const cache = rebuild ? new Map() : new Map(this.scanned);
       const report = (progress: DocumentScanProgress) => onProgress?.(progress);
       if (onProgress) report({ files: 0, folders: 0 });
@@ -480,23 +480,24 @@ export class FileStore {
           report({ files: seen.size, folders, total: files.length });
       }
       for (const path of cache.keys())
-        if (within(path, root) && !seen.has(path)) cache.delete(path);
+        if (!seen.has(path)) cache.delete(path);
       const previous = new Map(this.records);
       let recordsChanged = false;
       const inFolder = (path: string, folder: string) =>
         resolve(path).startsWith(resolve(folder) + sep);
       for (const [id, record] of this.records) {
         if (!record.path || record.recovery || record.drive) continue;
-        if (
-          (rebuild && !inFolder(record.path, root)) ||
-          (inFolder(record.path, root) &&
-            (!seen.has(resolve(record.path)) ||
-              (found.has(resolve(record.path)) &&
-                found.get(resolve(record.path))!.file.id !== id))) ||
-          (previousDirectory &&
-            resolve(previousDirectory) !== root &&
-            inFolder(record.path, previousDirectory))
-        ) {
+        const path = resolve(record.path);
+        const indexed = found.get(path);
+        // A rebuild keeps only verified disk entries. Background scans tolerate
+        // a temporary read failure for files still present in the directory.
+        const stale = rebuild
+          ? indexed?.file.id !== id
+          : inFolder(path, root)
+            ? !seen.has(path) || (indexed !== undefined && indexed.file.id !== id)
+            : this.scanned.get(path)?.file.id === id ||
+              (previousDirectory && inFolder(path, previousDirectory));
+        if (stale) {
           this.records.delete(id);
           recordsChanged = true;
         }

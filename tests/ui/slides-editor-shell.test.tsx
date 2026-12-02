@@ -81,10 +81,13 @@ describe("the slides editor around the canvas", () => {
     );
   });
 
-  it("suggests double-clicking a word to format it", () => {
+  it("reserves the text toolbar row before selection and omits the format hint bar", () => {
     openSlides();
+    expect(document.querySelector(".slide-text-toolbar-placeholder")).toBeTruthy();
     pick("a-words");
-    expect(screen.getByText("Double-click a word to format just that word.")).toBeTruthy();
+    expect(document.querySelector(".slide-text-toolbar-placeholder")).toBeNull();
+    expect(screen.getByRole("toolbar", { name: "Slide text formatting" })).toBeTruthy();
+    expect(screen.queryByText("Double-click a word to format just that word.")).toBeNull();
   });
 });
 

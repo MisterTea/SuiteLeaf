@@ -10,7 +10,11 @@ import { isDemo } from "../mode";
 import { accessToken } from "../node-client";
 import { openAiCompletionModel } from "./openai-completions";
 import { assistantBlock, cappedTokens, orgAssistantLimit } from "./policy";
+import { piProviderLocalModel } from "./pi-provider-stream";
 import {
+  activeProviderApiKey,
+  activeProviderModel,
+  activeProviderServerUrl,
   knownModel,
   onAiPreferencesChanged,
   readAiPreferences,
@@ -345,6 +349,10 @@ function modelStamp() {
     prefs.endpoint,
     prefs.apiKey,
     prefs.model,
+    prefs.provider,
+    activeProviderServerUrl(prefs),
+    activeProviderModel(prefs),
+    activeProviderApiKey(prefs),
     serverUrl ?? "",
     window.suiteleaf?.ai
       ? window.suiteleaf.platform === "android"
@@ -432,7 +440,7 @@ function orgPolicyRaw(): unknown {
     const raw = localStorage.getItem("suiteleaf.ai.orgPolicy");
     return raw ? JSON.parse(raw) : null;
   } catch {
-    return null;
+    return "unreadable";
   }
 }
 
@@ -465,10 +473,16 @@ function createModel(): LocalModel {
       localOnly: prefs.localOnly,
       maxTokens,
     });
-  if (window.suiteleaf?.ai) return hostModel(window.suiteleaf.ai);
-  return unavailable(
-    "Connect to a SuiteLeaf server, or choose an OpenAI-compatible endpoint.",
-  );
+  return piProviderLocalModel(prefs);
+}
+
+/** True when the active assistant routes through the bundled Pi harness provider stream (Ollama/LM Studio/Cloud/Pi). */
+export function usesPiProviderStream(): boolean {
+  if (isDemo || window.suiteleaf?.platform === "android") return false;
+  const prefs = readAiPreferences();
+  if (prefs.place === "remote") return false;
+  if (serverUrl) return false;
+  return true;
 }
 
 export function localModel(): LocalModel {

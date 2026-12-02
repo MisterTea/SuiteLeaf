@@ -4,6 +4,7 @@ import { useSlideMobileSwipe } from "./slide-mobile-swipe";
 import { useState } from "react";
 import { filename, type SlideFile } from "@suiteleaf/core";
 import { exportBinary } from "../storage";
+import { FeedbackButton } from "../feedback/FeedbackButton";
 import { audienceLines, openAudienceScreen } from "./audience-screen";
 import { PresenterNextSlide } from "./slide-master-ui";
 import { SlideshowRecorder } from "./slide-record";
@@ -315,6 +316,7 @@ export function SlideShowOverlay({
           <span>Notes</span>
           <kbd className="presenter-key-badge" aria-hidden="true">S</kbd>
         </button>
+        <FeedbackButton variant="presenter" />
         <button
           type="button"
           className="exit-present-btn"
@@ -327,6 +329,7 @@ export function SlideShowOverlay({
         </button>
         {controls.castConnected ? <button type="button" onClick={controls.stopCast}>Stop casting</button> : null}
       </div>
+      {controls.startNotice ? <p className="presenter-start-notice" role="status">{controls.startNotice}</p> : null}
       {controls.castError ? <p className="presenter-audience-error" role="alert">{controls.castError}</p> : null}
       {audienceError ? <p className="presenter-audience-error" role="alert">{audienceError}</p> : null}
     </div>

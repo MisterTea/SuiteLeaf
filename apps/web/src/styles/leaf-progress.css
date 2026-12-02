@@ -1,0 +1,76 @@
+.leaf-progress {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 44px;
+  height: 40px;
+  color: var(--green);
+}
+
+.leaf-progress::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.25;
+}
+
+.leaf-progress-glide {
+  position: absolute;
+  top: 0;
+  left: 13px;
+  display: flex;
+  animation:
+    leaf-progress-fall 2.2s linear infinite,
+    leaf-progress-sway 2.2s ease-in-out infinite;
+}
+
+.leaf-progress-glide svg {
+  fill: color-mix(in srgb, currentColor 20%, transparent);
+}
+
+@keyframes leaf-progress-fall {
+  0% {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+  12%,
+  94% {
+    opacity: 1;
+  }
+  88%,
+  100% {
+    translate: 0 21px;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes leaf-progress-sway {
+  0% {
+    transform: translateX(-6px) rotate(-28deg);
+  }
+  28% {
+    transform: translateX(11px) rotate(22deg);
+  }
+  54% {
+    transform: translateX(-10px) rotate(-36deg);
+  }
+  77% {
+    transform: translateX(7px) rotate(12deg);
+  }
+  88%,
+  100% {
+    transform: translateX(1px) rotate(-35deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaf-progress-glide {
+    animation: none;
+    transform: translateY(10px) rotate(-18deg);
+  }
+}

@@ -64,7 +64,7 @@ export async function probeServer(input: string): Promise<string> {
   let server = "";
   let info: NodeInfo | null = null;
   for (const candidate of candidates) {
-    info = await nodeInfo(candidate, 10000);
+    info = await nodeInfo(candidate, 20000);
     server = candidate;
     if (isClusterNode(info)) break;
   }

@@ -25,10 +25,7 @@ export default defineConfig({
         input: {
           index: resolve(import.meta.dirname, "src/main.ts"),
           "office-worker": resolve(import.meta.dirname, "src/office-worker.ts"),
-          "ai-host": resolve(import.meta.dirname, "src/ai-host.ts"),
         },
-        // Native bindings and per-platform binaries load at runtime.
-        external: [/^node-llama-cpp/, /^@node-llama-cpp\//],
       },
     },
   },

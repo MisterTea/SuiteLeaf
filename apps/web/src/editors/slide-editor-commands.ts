@@ -27,6 +27,8 @@ import type { SlideTextFormat } from "./slide-editor-text";
 
 /** What the workspace menus, the toolbar, and the keyboard ask the editor to do. */
 export type SlideEditorApi = {
+  openFind: (mode: "find" | "replace") => void;
+  findAvailability: (mode: "find" | "replace") => true | string;
   undo: () => void;
   redo: () => void;
   cut: () => void;
@@ -126,6 +128,23 @@ export function slideOrderActions(
     commit({ ...prev, slideOrder });
   };
 
+  const slideHidden = (id = activeRef.current) => {
+    const slide = deckRef.current.slides[id];
+    return !slide || state.masterViewRef.current || state.readOnlyRef.current
+      ? undefined
+      : slide.hidden === true;
+  };
+
+  const toggleSlideHidden = (id = activeRef.current) => {
+    const hidden = slideHidden(id);
+    if (hidden === undefined) return;
+    const prev = deckRef.current;
+    state.commitRef.current({
+      ...prev,
+      slides: { ...prev.slides, [id]: { ...prev.slides[id], hidden: hidden ? undefined : true } },
+    });
+  };
+
   const stepSlide = (where: "next" | "prev") => {
     const order = state.masterViewRef.current ? masterPageIds() : deckRef.current.slideOrder;
     const to = order.indexOf(activeRef.current) + (where === "next" ? 1 : -1);
@@ -141,6 +160,8 @@ export function slideOrderActions(
     duplicateCurrentSlide,
     deleteCurrentSlide,
     moveSlides,
+    slideHidden,
+    toggleSlideHidden,
     stepSlide,
   };
 }

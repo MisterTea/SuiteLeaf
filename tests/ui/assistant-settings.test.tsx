@@ -35,36 +35,24 @@ it("hides assistant settings in serverless mode", () => {
   expect(screen.queryByText("Assistant settings")).toBeNull();
 });
 
-it("lets someone choose a remote endpoint and a model, starting from FrogNano", async () => {
-  renderSettings(false, "cluster");
+it("lets someone choose an AI provider and configure Ollama, LM Studio, or cloud keys", async () => {
+  renderSettings(false, "single");
   const user = userEvent.setup();
   await user.click(screen.getByText("Assistant settings"));
-  expect((screen.getByRole("radio", { name: "On the server" }) as HTMLInputElement).checked).toBe(true);
-  expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("frognano-4b");
-  expect(screen.getByText(/hosted provider configured by its administrator/)).toBeTruthy();
-  expect([...document.querySelectorAll("#suiteleaf-ai-models option")].map((option) => (option as HTMLOptionElement).value)).toEqual([
-    "frognano-4b",
-    "gemma-4-e4b",
-    "muse-glimmer-30b",
-  ]);
-  await user.click(screen.getByRole("radio", { name: "OpenAI-compatible endpoint" }));
-  await user.clear(screen.getByLabelText("Endpoint"));
-  await user.type(screen.getByLabelText("Endpoint"), "http://127.0.0.1:8080/v1");
-  await user.clear(screen.getByLabelText("Model"));
-  await user.type(screen.getByLabelText("Model"), "my-model");
-  expect(readAiPreferences()).toMatchObject({
-    place: "remote",
-    model: "my-model",
-    endpoint: "http://127.0.0.1:8080/v1",
-    sendDocument: false,
-    reviewEdits: false,
-  });
-  expect(
-    (screen.getByRole("checkbox", { name: "Send the open document" }) as HTMLInputElement).checked,
-  ).toBe(false);
-  await user.click(screen.getByRole("checkbox", { name: "Send the open document" }));
-  expect(readAiPreferences().sendDocument).toBe(true);
-  expect(document.body.textContent).not.toContain("secret-value");
+  const providerSelect = screen.getByRole("combobox", { name: "AI Provider" }) as HTMLSelectElement;
+  expect(providerSelect.value).toBe("ollama");
+  expect((screen.getByLabelText("Server URL") as HTMLInputElement).value).toBe("http://localhost:11434");
+  expect((screen.getByLabelText("Model Name") as HTMLInputElement).value).toBe("gemma4:e4b");
+  await user.clear(screen.getByLabelText("Model Name"));
+  await user.type(screen.getByLabelText("Model Name"), "gemma4");
+  expect(readAiPreferences().ollamaModel).toBe("gemma4");
+  await user.selectOptions(providerSelect, "lmstudio");
+  expect(readAiPreferences().provider).toBe("lmstudio");
+  expect((screen.getByLabelText("Server URL") as HTMLInputElement).value).toBe("http://localhost:1234");
+  expect((screen.getByLabelText("Model Name") as HTMLInputElement).value).toBe("gemma-4-e4b");
+  await user.selectOptions(providerSelect, "openai");
+  expect(readAiPreferences().provider).toBe("openai");
+  expect(screen.getByLabelText("OpenAI API Key")).toBeTruthy();
   expect(
     (screen.getByRole("checkbox", { name: "Hold edits until Accept" }) as HTMLInputElement).checked,
   ).toBe(false);

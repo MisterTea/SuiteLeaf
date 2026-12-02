@@ -199,6 +199,9 @@ describe("desktop app start", () => {
   it("watches the default documents folder and loads the app page", () => {
     expect(mocks.watcher.set).toHaveBeenCalledWith(documents);
     expect(mocks.registerAppProtocol).toHaveBeenCalled();
+    expect(mocks.registerAppProtocol.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.watcher.set.mock.invocationCallOrder[0],
+    );
     expect(win().webContents.loaded).toEqual(["suiteleaf://app/index.html"]);
     expect(win().options).toMatchObject({ show: false, skipTaskbar: false });
     win().emit("ready-to-show");
@@ -207,12 +210,13 @@ describe("desktop app start", () => {
     expect(win().webContents.sent).toContainEqual(["files:changed"]);
   });
 
-  it("shares the model API with the app window only", () => {
-    const [register, owner, isOwner] = mocks.registerAi.mock.calls[0];
-    expect(typeof register).toBe("function");
-    expect(owner()).toBe(win().webContents);
-    expect(isOwner(win().webContents)).toBe(true);
-    expect(isOwner({})).toBe(false);
+  it("exposes updater IPC handlers instead of a bundled llama host", async () => {
+    expect(mocks.registerAi).not.toHaveBeenCalled();
+    expect(fake.handlers.has("updater:status")).toBe(true);
+    expect(fake.handlers.has("updater:check")).toBe(true);
+    expect(fake.handlers.has("updater:install")).toBe(true);
+    const status = await invoke("updater:status");
+    expect(status).toMatchObject({ state: "idle" });
   });
 
   it("answers only the app window's main frame", () => {

@@ -1,12 +1,33 @@
 import type { RefObject } from "react";
-import { Menu, MenuCheckItem, MenuItem, SubMenu, type EditorActions } from "../ui";
+import { Menu, MenuCheckItem, MenuItem, MenuSeparator, SubMenu, type EditorActions } from "../ui";
 import { EditorHelp } from "./workspace-help-menu";
+
+function SlideVisibilityMenuItem({ actions }: { actions: RefObject<EditorActions | undefined> }) {
+  return (
+    <MenuItem
+      searchLabel="Toggle slide visibility"
+      synonyms={["Hide slide", "Unhide slide"]}
+      availability={() => actions.current?.slideActions?.slideHidden?.() === undefined
+        ? "Select an editable slide."
+        : true}
+      onSelect={() => actions.current?.slideActions?.toggleSlideHidden?.()}
+    >
+      {actions.current?.slideActions?.slideHidden?.() ? "Unhide slide" : "Hide slide"}
+    </MenuItem>
+  );
+}
 
 export function SlideMenus({
   actions,
 }: {
   actions: RefObject<EditorActions | undefined>;
 }) {
+  const findAvailability = (mode: "find" | "replace"): true | string => {
+    const slide = actions.current?.slideActions;
+    return slide?.openFind
+      ? slide.findAvailability?.(mode) ?? true
+      : "The presentation is still opening.";
+  };
   return (
     <>
       <Menu label="Edit">
@@ -45,6 +66,23 @@ export function SlideMenus({
           onSelect={() => actions.current?.slideActions?.paste()}
         >
           Paste
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
+          shortcut="Cmd+F"
+          focusesTarget
+          availability={() => findAvailability("find")}
+          onSelect={() => actions.current?.slideActions?.openFind?.("find")}
+        >
+          Find
+        </MenuItem>
+        <MenuItem
+          shortcut="Cmd+Shift+H"
+          focusesTarget
+          availability={() => findAvailability("replace")}
+          onSelect={() => actions.current?.slideActions?.openFind?.("replace")}
+        >
+          Find and replace
         </MenuItem>
       </Menu>
       <Menu label="View">
@@ -268,6 +306,7 @@ export function SlideMenus({
         >
           Delete slide
         </MenuItem>
+        <SlideVisibilityMenuItem actions={actions} />
         <MenuItem
           shortcut="Cmd+Up"
           onSelect={() => actions.current?.slideActions?.move("up")}

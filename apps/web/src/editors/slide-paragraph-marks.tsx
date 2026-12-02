@@ -5,16 +5,24 @@ import { FadeOnClickMark } from "./slide-fade-mark";
 
 type Mark = { number: number; paragraph?: number };
 
-/** Keep the number of each effect, including effects sharing a click. */
+/** Prefer paragraph badges over an entrance badge for the same box and click. */
 export function animationMarks(elements: readonly SlideElement[]): Map<string, Mark[]> {
-  const marks = new Map<string, Mark[]>();
+  const paragraphClicks = new Set<string>();
   let number = 0;
   let order: number | undefined;
-  for (const effect of animationSequence(elements)) {
+  const effects = animationSequence(elements).map(effect => {
     if (order === undefined || effect.order !== order && effect.trigger !== "with" && effect.trigger !== "after") {
       number++;
       order = effect.order;
     }
+    const key = `${effect.id}:${number}`;
+    if (effect.paragraphs) paragraphClicks.add(key);
+    return { effect, number, key };
+  });
+
+  const marks = new Map<string, Mark[]>();
+  for (const { effect, number, key } of effects) {
+    if (!effect.paragraphs && !effect.exit && paragraphClicks.has(key)) continue;
     const list = marks.get(effect.id) ?? [];
     const paragraph = effect.paragraphs?.start;
     if (!list.some(mark => mark.number === number && mark.paragraph === paragraph))

@@ -162,7 +162,7 @@ describe("the AI button and layer", () => {
     act(() => {
       answer = requestApproval("Delete Notes?");
     });
-    const dialog = await screen.findByRole("alertdialog", { name: "FrogNano asks" });
+    const dialog = await screen.findByRole("alertdialog", { name: "gemma4:e4b asks" });
     expect(dialog.textContent).toContain("Delete Notes?");
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(await answer).toBe(true);
@@ -181,7 +181,7 @@ describe("the AI button and layer", () => {
       moving = moveCursor({ x: 20, y: innerHeight - 10 }, "Typing");
     });
     expect(document.querySelector(".agent-cursor")?.className).toBe("agent-cursor visible");
-    expect(screen.getByText("FrogNano · Typing").className).toBe("agent-cursor-label above");
+    expect(screen.getByText("gemma4:e4b · Typing").className).toBe("agent-cursor-label above");
     await act(async () => {
       await vi.runAllTimersAsync();
       await moving;
@@ -195,16 +195,15 @@ describe("the conversation", () => {
 
   it("suggests requests and says where the assistant runs", () => {
     const { unmount } = sidebar();
-    expect(screen.getByText("Ask FrogNano to do something in this app, like:")).toBeTruthy();
-    expect(screen.getByText(/runs on the SuiteLeaf server\./)).toBeTruthy();
+    expect(screen.getByText("Ask gemma4:e4b to do something in this app, like:")).toBeTruthy();
+    expect(screen.getByText(/runs at Ollama\./)).toBeTruthy();
     expect(screen.getByText("No document open")).toBeTruthy();
     unmount();
     sidebar({ demo: true });
     expect(screen.getByText(/runs in this browser\./)).toBeTruthy();
     cleanup();
-    (window as { suiteleaf?: unknown }).suiteleaf = { ai: {} };
-    sidebar();
-    expect(screen.getByText(/runs on this computer\./)).toBeTruthy();
+    sidebar({ cluster: true });
+    expect(screen.getByText(/runs on the SuiteLeaf server\./)).toBeTruthy();
     cleanup();
     writeAiPreferences({ place: "remote", endpoint: "https://llm.example/v1", model: "my-llama" });
     sidebar();
@@ -242,7 +241,7 @@ describe("the conversation", () => {
     expect(screen.getByText("The heading is empty.").tagName).toBe("LI");
     expect(screen.getByText(/Not finished yet: 2 item\(s\)/)).toBeTruthy();
     expect(document.querySelector('[data-tool="write_text"]')?.textContent).toBe("Writetext: Hi · n: 2Wrote it.");
-    expect(document.querySelector('[data-tool="set_cells"]')?.textContent).toBe("CellsFrogNano wrote this step in a form it couldn't read, so it writes it again.");
+    expect(document.querySelector('[data-tool="set_cells"]')?.textContent).toBe("Cellsgemma4:e4b wrote this step in a form it couldn't read, so it writes it again.");
     expect(document.querySelector('[data-tool="save"] .spin')).toBeTruthy();
     const changes = screen.getAllByLabelText("Changes from this request");
     expect(changes[0].textContent).toContain("Changed “Report”Remove “Old”Add “New”");
@@ -256,7 +255,7 @@ describe("the conversation", () => {
   it("shows what the assistant is doing and lets the user stop it", () => {
     sidebar();
     update({ state: "loading" });
-    expect(screen.getByText(/Starting FrogNano…/)).toBeTruthy();
+    expect(screen.getByText(/Starting gemma4:e4b…/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "New conversation" }) as HTMLButtonElement).disabled).toBe(true);
     update({ state: "working", draft: { label: "Write", chars: 1234 } });
     expect(screen.getByText(/Preparing “Write”… 1,234 characters/)).toBeTruthy();
@@ -267,7 +266,7 @@ describe("the conversation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(session.stop).toHaveBeenCalled();
     update({ state: "done", items: [{ kind: "tool", id: "1", name: "x", label: "X", args: {}, status: "ok" }] });
-    expect(screen.getByText("FrogNano finished without a summary. The steps above are what it did.")).toBeTruthy();
+    expect(screen.getByText("gemma4:e4b finished without a summary. The steps above are what it did.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
     expect(session.reset).toHaveBeenCalled();
   });

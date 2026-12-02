@@ -85,6 +85,7 @@ export async function exportPptx(sourceFile: SlideFile): Promise<Uint8Array> {
     const source = deck.slides[id];
     if (!source) continue;
     const slide = pptx.addSlide();
+    if (source.hidden) slide.hidden = true;
     if (source.background?.color)
       slide.background = { color: color(source.background.color, "FFFFFF") };
     for (const el of source.elements) {

@@ -55,14 +55,6 @@
   content: none;
 }
 
-.format-hint-bar {
-  margin: 0 16px 6px;
-  padding: 4px 2px;
-  color: #5f6368;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
 .text-color-tool {
   display: inline-flex;
   flex-direction: column;

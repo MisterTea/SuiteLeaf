@@ -21,10 +21,10 @@ it("renders nothing when the desktop tab api is absent", () => {
   expect(document.documentElement.classList.contains("desktop-tabs")).toBe(false);
 });
 
-it("lists open documents and activates, closes, and adds a tab", async () => {
+it("lists open documents and activates or closes them, but keeps Files pinned", async () => {
   const tabs = [
-    { id: "home", title: "Files", active: false },
-    { id: "plan", title: "Plan", active: true },
+    { id: "home", title: "Files", active: false, closable: false },
+    { id: "plan", title: "Plan", active: true, closable: true },
   ];
   const api = {
     list: vi.fn(async () => tabs),
@@ -40,10 +40,10 @@ it("lists open documents and activates, closes, and adds a tab", async () => {
   expect(plan.getAttribute("aria-selected")).toBe("true");
   fireEvent.click(screen.getByRole("tab", { name: "Files" }));
   expect(api.activate).toHaveBeenCalledWith("home");
+  expect(screen.queryByRole("button", { name: "Close Files" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "New tab" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close Plan" }));
   expect(api.close).toHaveBeenCalledWith("plan");
-  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
-  expect(api.open).toHaveBeenCalledWith("/", "Files");
 });
 
 it("publishes the document name as the page title", async () => {

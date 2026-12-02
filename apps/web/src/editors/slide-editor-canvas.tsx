@@ -1,3 +1,4 @@
+import type { SlideMatch } from "./slide-find";
 import { useContext, type ReactNode, type RefObject } from "react";
 import { EditorStatusTarget } from "../editor-status-target";
 import { useSlideCanvasFit, useSlideMobileTextZoom } from "./slide-mobile-text-zoom";
@@ -40,6 +41,7 @@ export function editorCanvasHooks(
     selectElement,
     revealMarkdown,
     editEquation,
+    findMatch,
   }: Pick<SlideUpdates, "updateElement"> &
     Pick<SlideTextFormat, "rememberCaret"> &
     Pick<SlideElementActions, "selectElement"> & {
@@ -50,6 +52,7 @@ export function editorCanvasHooks(
       onElementMouseDown: (e: React.MouseEvent, elementId: string, handle?: ResizeHandle) => void;
       onElementPointerDown: (e: React.PointerEvent, elementId: string, handle?: ResizeHandle) => void;
       onElementPointerUp: (e: React.PointerEvent) => void;
+      findMatch?: SlideMatch;
       editEquation?: (element: SlideElement) => boolean;
       revealMarkdown: (lines?: [number, number]) => void;
     },
@@ -312,7 +315,7 @@ export function editorCanvasHooks(
           onElementMouseDown(e, el.id);
         };
       return {
-        className: `${isSelected ? " selected" : ""}${live ? " marp-live" : ""}${editorFadeClass(el)}`,
+        className: `${isSelected ? " selected" : ""}${live ? " marp-live" : ""}${editorFadeClass(el)}${findMatch?.field.element.id === el.id && !findMatch.field.cell ? " slide-find-match" : ""}`,
         props,
       };
     },
@@ -330,10 +333,12 @@ export function editorCanvasHooks(
         renderHandles(el.id)
       ) : null,
     cell: (el, row, col) => ({
-      className:
+      className: [
         tableCell?.id === el.id && tableCell.row === row && tableCell.col === col
-          ? "slide-cell-selected"
-          : undefined,
+          ? "slide-cell-selected" : "",
+        findMatch?.field.element.id === el.id && findMatch.field.cell?.row === row && findMatch.field.cell.col === col
+          ? "slide-find-match" : "",
+      ].filter(Boolean).join(" "),
       onMouseDown: (event) => {
         event.stopPropagation();
         onElementMouseDown(event, el.id);
@@ -467,6 +472,7 @@ export function SlideCanvasStage({
           touchAction: zoom > 1 ? "pan-x pan-y" : readOnly ? "pan-y pinch-zoom" : "pan-y",
         }}
         ref={stageRef}
+        tabIndex={-1}
         onPointerDownCapture={(event) => {
           if (!(event.target as HTMLElement).closest("[data-element-id]")) {
             state.ignoreCanvasClick.current = false;

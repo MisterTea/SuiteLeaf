@@ -383,6 +383,32 @@ it("keeps dismissed directory files hidden until their contents change, includin
   await reopened.syncFolder(docs);
   expect((await reopened.list())[0].file.title).toBe("New cloud version");
 });
+it("drops stale scanned entries when starting with a different document directory", async () => {
+  const local = join(dir, "local", "CS343");
+  const cloud = join(dir, "cloud");
+  await mkdir(local, { recursive: true });
+  await mkdir(cloud);
+  const slides = createFile("slide", "Lecture");
+  const slidesPath = join(local, "lecture.slslides");
+  const slideBytes = serializeFile(slides);
+  await writeFile(slidesPath, slideBytes);
+  await store.syncFolder(join(dir, "local"));
+  const external = createFile("doc", "Opened separately");
+  await store.saveAs({ file: external }, join(dir, "external.sldoc"));
+  const draft = createFile("doc", "Draft");
+  await store.save({ file: draft });
+  const current = createFile("doc", "Current");
+  await writeFile(join(cloud, "current.sldoc"), serializeFile(current));
+
+  const reopened = trackedStore(join(dir, "data"));
+  await reopened.init();
+  await reopened.syncFolder(cloud);
+  expect((await reopened.list()).map(({ file }) => file.id).sort()).toEqual(
+    [external.id, draft.id, current.id].sort(),
+  );
+  expect(await readFile(slidesPath, "utf8")).toBe(slideBytes);
+});
+
 it("keeps the documents folder's folders, and sees one made or removed outside SuiteLeaf", async () => {
   const docs = join(dir, "SuiteLeaf");
   await mkdir(join(docs, "Garden", "Seeds"), { recursive: true });
@@ -446,7 +472,7 @@ it("moves and renames a folder on disk with the library's files inside it", asyn
   await expect(store.createFolder(docs, "Yard")).rejects.toThrow("already something");
   expect(store.folderPaths(docs)).toContain("Yard");
 });
-it("rebuilds one folder and drops library entries left in another", async () => {
+it("rebuilds from readable files and clears old entries from the library", async () => {
   const current = join(dir, "current");
   const other = join(dir, "other");
   await mkdir(current);
@@ -455,16 +481,21 @@ it("rebuilds one folder and drops library entries left in another", async () => 
   const stale = createFile("doc", "Stale");
   const hidden = createFile("doc", "Hidden");
   const draft = createFile("doc", "Draft");
+  const unreadable = createFile("slide", "Unreadable");
+  const unreadablePath = join(current, "unreadable.slslides");
   await writeFile(join(current, "kept.sldoc"), serializeFile(kept));
   await writeFile(join(current, "hidden.sldoc"), serializeFile(hidden));
-  await writeFile(join(other, "stale.sldoc"), serializeFile(stale));
-  await store.syncFolder(other);
+  await writeFile(unreadablePath, serializeFile(unreadable));
+  await store.saveAs({ file: stale }, join(other, "stale.sldoc"));
   await store.syncFolder(current);
   await store.remove(hidden.id);
   await store.save({ file: draft });
   kept.title = "Kept, rewritten";
   await writeFile(join(current, "kept.sldoc"), serializeFile(kept));
-  expect((await store.list()).map((record) => record.file.id)).toContain(stale.id);
+  await writeFile(unreadablePath, "partial download");
+  expect((await store.list()).map((record) => record.file.id)).toEqual(
+    expect.arrayContaining([stale.id, unreadable.id]),
+  );
   expect(
     await store.syncFolder(current, undefined, undefined, { rebuild: true }),
   ).toBe(true);
@@ -474,6 +505,11 @@ it("rebuilds one folder and drops library entries left in another", async () => 
     "Kept, rewritten",
   );
   expect(listed.find((record) => record.file.id === draft.id)?.recovery).toBe(true);
+  expect(await readFile(unreadablePath, "utf8")).toBe("partial download");
+  expect(await readFile(join(other, "stale.sldoc"))).not.toHaveLength(0);
+  await writeFile(unreadablePath, serializeFile(unreadable));
+  await store.syncFolder(current);
+  expect((await store.list()).map((record) => record.file.id)).toContain(unreadable.id);
   expect(store.folderPaths(current)).toEqual([]);
 });
 it("reports listing progress, then read progress, while scanning a folder", async () => {

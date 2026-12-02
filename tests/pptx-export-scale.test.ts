@@ -4,6 +4,13 @@ import { createFile, type SlideFile } from "../packages/core/src";
 import { physicalExportView } from "../packages/core/src/pptx-export-scale";
 import { exportPptx } from "../packages/core/src/pptx-export";
 
+it("exports hidden slides with the PowerPoint visibility flag", async () => {
+  const file = createFile("slide", "Hidden slide") as SlideFile;
+  file.content.slides[file.content.slideOrder[0]].hidden = true;
+  const zip = await JSZip.loadAsync(await exportPptx(file));
+  expect(await zip.file("ppt/slides/slide1.xml")!.async("string")).toMatch(/<p:sld\b[^>]*\bshow="0"/);
+});
+
 it("restores physical slide dimensions and scales layout without mutating source measurements", async () => {
   const file = createFile("slide", "Physical") as SlideFile;
   file.content.width = 960;

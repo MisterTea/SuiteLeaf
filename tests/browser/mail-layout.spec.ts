@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
+test.skip(process.env.VITE_SUITELEAF_MAIL !== "1", "This build disables SuiteMail.");
+
 async function openMail(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem(

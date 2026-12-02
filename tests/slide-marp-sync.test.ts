@@ -52,6 +52,26 @@ function slideAt(deck: Presentation, index: number): Slide {
   return deck.slides[deck.slideOrder[index]];
 }
 
+it("writes slide visibility to Markdown and keeps it when the source is opened again", () => {
+  const deck = marpDeck(DECK);
+  const id = deck.slideOrder[0];
+  const withVisibility = (prev: Presentation, hidden: boolean) => synced(prev, {
+    ...prev,
+    slides: { ...prev.slides, [id]: { ...prev.slides[id], hidden } },
+  }).deck;
+
+  const hidden = withVisibility(deck, true);
+  expect(hidden.marpSource).toContain("<!-- _hidden: true -->");
+  expect(slideAt(marpDeck(hidden.marpSource!), 0).hidden).toBe(true);
+  expect(slideAt(marpDeck(hidden.marpSource!), 1).hidden).toBeUndefined();
+  const visible = withVisibility(hidden, false);
+  expect(visible.marpSource).toContain("<!-- _hidden: false -->");
+  expect(visible.marpSource).not.toContain("<!-- _hidden: true -->");
+  const reopened = slideAt(marpDeck(visible.marpSource!), 0);
+  expect(reopened.hidden).toBeUndefined();
+  expect(reopened.notes).toBe("Say hello.");
+});
+
 function boxWith(deck: Presentation, index: number, text: string): SlideElement {
   const found = slideAt(deck, index).elements.find((el) => el.content?.includes(text));
   if (!found) throw new Error(`No box with ${text}`);

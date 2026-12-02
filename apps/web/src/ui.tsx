@@ -527,6 +527,8 @@ export type EditorActions = {
     openPrintSettings?: () => void;
   };
   slideActions?: {
+    openFind?: (mode: "find" | "replace") => void;
+    findAvailability?: (mode: "find" | "replace") => true | string;
     undo: () => void;
     redo: () => void;
     cut: () => void;
@@ -545,6 +547,8 @@ export type EditorActions = {
     newSlide: () => void;
     duplicate: () => void;
     deleteSlides: () => void;
+    slideHidden?: () => boolean | undefined;
+    toggleSlideHidden?: () => void;
     move: (where: "up" | "down" | "start" | "end") => void;
     toggleBold: () => void;
     toggleItalic: () => void;

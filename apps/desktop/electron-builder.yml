@@ -20,9 +20,6 @@ extraResources:
 icon: resources/icon.png
 afterPack: scripts/after-pack.mjs
 asar: true
-asarUnpack:
-  - node_modules/node-llama-cpp/**
-  - node_modules/@node-llama-cpp/**
 fileAssociations:
   - ext: sldoc
     name: SuiteLeaf Document

@@ -1,10 +1,11 @@
 import { Agent, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AiStatus } from "@suiteleaf/core/ai";
-import { formatModelId, localModel, onAiRuntimeChanged } from "./backend";
+import { formatModelId, localModel, onAiRuntimeChanged, usesPiProviderStream } from "./backend";
 import { formatFor } from "./chat-format";
 import { hideCursor, showCursor } from "./cursor";
 import { createLocalStreamFn, localModelDescriptor, type GenerationStats } from "./model-stream";
-import { onAiPreferencesChanged } from "./preferences";
+import { createPiProviderStreamFn, piProviderModelDescriptor } from "./pi-provider-stream";
+import { onAiPreferencesChanged, readAiPreferences } from "./preferences";
 import { cancelApproval, currentRequest, startRequest, takeCheckpoint, type Checkpoint, type FileChange } from "./guard";
 import { activeHost, currentReview, currentSnapshot, currentSuiteTools, registerToolEverywhere, toAgentTool, toolScreen } from "./host";
 import { clearTodos, formatTodos, multiPart, openTodos, todoStore, todoTool } from "./todo";
@@ -251,33 +252,48 @@ class AgentSession {
   };
 
   private build() {
+    const usePiProvider = usesPiProviderStream();
+    const prefs = readAiPreferences();
     const agent = new Agent({
       initialState: {
         systemPrompt:
           SYSTEM_PROMPT +
-          (currentFormat().info.id === "frognano-4b" ? FROG_PROMPT : "") +
+          (!usePiProvider && currentFormat().info.id === "frognano-4b" ? FROG_PROMPT : "") +
           (checklistSetting() !== "off" ? CHECKLIST_PROMPT : ""),
-        model: localModelDescriptor(currentFormat().info, this.model.backend ?? "local"),
+        model: usePiProvider
+          ? piProviderModelDescriptor(prefs)
+          : localModelDescriptor(currentFormat().info, this.model.backend ?? "local"),
         tools: currentSuiteTools().map(toAgentTool),
       },
-      streamFn: (model, context, options) =>
-        createLocalStreamFn(localModel(), {
-          format: currentFormat,
-          thinkingBudget: thinkingBudgetSetting(),
-          onStats: this.onStats,
-          onRaw: (prompt, output) => {
-            this.raws = [...this.raws.slice(-199), output];
-            if (localStorage.getItem("suiteleaf.ai.capture")) this.prompts = [...this.prompts.slice(-199), prompt];
-            if (localStorage.getItem("suiteleaf.ai.debug"))
-              console.debug("[suiteleaf-ai] prompt\n" + prompt + "\n[suiteleaf-ai] output\n" + output);
-          },
-          onDraft: (body, toolName) => {
-            const name = body && toolName;
-            if (!name && !this.draft) return;
-            this.draft = name ? { label: currentSuiteTools().find((t) => t.name === name)?.label ?? name, chars: body.length } : undefined;
+      streamFn: usePiProvider
+        ? createPiProviderStreamFn(prefs, (progress) => {
+            this.model = {
+              state: "loading",
+              backend: "remote",
+              model: this.model.model,
+              progress: typeof progress.percent === "number" ? progress.percent / 100 : undefined,
+              message: progress.status,
+            };
             this.emit();
-          },
-        })(model, context, options),
+          })
+        : (model, context, options) =>
+            createLocalStreamFn(localModel(), {
+              format: currentFormat,
+              thinkingBudget: thinkingBudgetSetting(),
+              onStats: this.onStats,
+              onRaw: (prompt, output) => {
+                this.raws = [...this.raws.slice(-199), output];
+                if (localStorage.getItem("suiteleaf.ai.capture")) this.prompts = [...this.prompts.slice(-199), prompt];
+                if (localStorage.getItem("suiteleaf.ai.debug"))
+                  console.debug("[suiteleaf-ai] prompt\n" + prompt + "\n[suiteleaf-ai] output\n" + output);
+              },
+              onDraft: (body, toolName) => {
+                const name = body && toolName;
+                if (!name && !this.draft) return;
+                this.draft = name ? { label: currentSuiteTools().find((t) => t.name === name)?.label ?? name, chars: body.length } : undefined;
+                this.emit();
+              },
+            })(model, context, options),
       toolExecution: "sequential",
       // Retried empty replies leave the transcript, so the retry samples the
       // same (cached) prompt again.

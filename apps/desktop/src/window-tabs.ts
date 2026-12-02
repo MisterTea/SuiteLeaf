@@ -22,6 +22,7 @@ export interface DesktopTabState {
   id: string;
   title: string;
   active: boolean;
+  closable: boolean;
 }
 
 interface PageTab {
@@ -129,6 +130,7 @@ class Host {
       id: tab.id,
       title: tab.title,
       active: tab.id === this.activeId,
+      closable: Boolean(tab.view),
     }));
   }
 
@@ -153,17 +155,18 @@ class Host {
       this.tell(new Error("Close a tab before opening another."));
       return;
     }
-    if (path === "/" && !this.order.includes(this.shell)) {
-      this.order.push(this.shell);
+    if (path === "/") {
+      if (!this.order.includes(this.shell)) this.order.push(this.shell);
       this.shell.title = cleanTitle(title) || "Files";
       if (hashPath(this.shell.contents.getURL()) !== "/")
         void this.shell.contents.executeJavaScript("location.hash='#/'").catch(() => {});
       this.activate(this.shell);
       return;
     }
-    this.createView(path, cleanTitle(title) || (path === "/" ? "Files" : "SuiteLeaf"));
+    this.createView(path, cleanTitle(title) || "SuiteLeaf");
   }
 
+  /** Kept for menu compatibility; blank tabs are not created. Focuses Files. */
   newTab() {
     this.openPath("/");
   }
@@ -255,26 +258,16 @@ class Host {
   private close(id: string) {
     const tab = this.order.find((item) => item.id === id);
     if (!tab || this.win.isDestroyed()) return;
+    // Files is permanent. Cmd+W with only that tab open still closes the window.
+    if (!tab.view) {
+      if (this.order.length === 1) this.win.close();
+      return;
+    }
     if (this.order.length === 1) {
       this.win.close();
       return;
     }
-    if (!tab.view) {
-      this.retireShell();
-      return;
-    }
     this.closeView(tab);
-  }
-
-  /** The window page cannot be destroyed on its own, so closing it returns that page home and hides the tab. */
-  private retireShell() {
-    if (this.shell.dirty && !this.confirmDiscard()) return;
-    this.order = this.order.filter((tab) => tab !== this.shell);
-    if (hashPath(this.shell.contents.getURL()) !== "/")
-      void this.shell.contents.executeJavaScript("location.hash='#/'").catch(() => {});
-    const next = this.order[this.order.length - 1];
-    if (!next) this.order.push(this.shell);
-    this.activate(next ?? this.shell);
   }
 
   private closeView(tab: PageTab) {

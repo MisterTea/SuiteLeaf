@@ -43,7 +43,7 @@ type PdfBridge = {
   slide(bounds: unknown): void;
 };
 
-let bridge: Required<DesktopBridge> & { ai: Required<NonNullable<DesktopBridge["ai"]>> };
+let bridge: Required<DesktopBridge> & { desktopUpdater: Required<NonNullable<DesktopBridge["desktopUpdater"]>> };
 let pdf: PdfBridge;
 
 beforeAll(async () => {
@@ -78,10 +78,9 @@ describe("desktop preload bridge", () => {
       [bridge.getMode(), ["mode:get"]],
       [bridge.setMode({ kind: "single" }), ["mode:set", { kind: "single" }]],
       [bridge.authWindow("https://x"), ["auth:window", "https://x"]],
-      [bridge.ai.status(), ["ai:status"]],
-      [bridge.ai.load("frognano-4b"), ["ai:load", "frognano-4b"]],
-      [bridge.ai.removeDownloaded("m.gguf"), ["ai:remove", "m.gguf"]],
-      [bridge.ai.chatTemplate(), ["ai:template"]],
+      [bridge.desktopUpdater.status(), ["updater:status"]],
+      [bridge.desktopUpdater.check(), ["updater:check"]],
+      [bridge.desktopUpdater.install(), ["updater:install"]],
     ];
     for (const [promise, args] of calls) expect(await promise).toEqual(args);
   });
@@ -136,35 +135,12 @@ describe("desktop preload bridge", () => {
     expect(menu).toHaveBeenCalledTimes(1);
 
     const status = vi.fn();
-    const stopStatus = bridge.ai.onStatus(status);
-    electron.emit("ai:status", { state: "ready" });
-    expect(status).toHaveBeenCalledWith({ state: "ready" });
+    const stopStatus = bridge.desktopUpdater.onStatus(status);
+    electron.emit("updater:status", { state: "available", currentVersion: "0.1.0", availableVersion: "0.2.0" });
+    expect(status).toHaveBeenCalledWith({ state: "available", currentVersion: "0.1.0", availableVersion: "0.2.0" });
     stopStatus();
-    electron.emit("ai:status", { state: "idle" });
+    electron.emit("updater:status", { state: "idle", currentVersion: "0.1.0" });
     expect(status).toHaveBeenCalledTimes(1);
-  });
-
-  it("streams one generation's events and stops listening after it ends", () => {
-    const events: unknown[] = [];
-    const abort = bridge.ai.generate(
-      { prompt: "hi", maxTokens: 4, stop: [] } as never,
-      (event) => events.push(event),
-    );
-    const [channel, id, request] = electron.ipcRenderer.send.mock.calls.at(
-      -1,
-    )!;
-    expect(channel).toBe("ai:generate");
-    expect(request).toMatchObject({ prompt: "hi" });
-    electron.emit("ai:event", "someone-else", { type: "text", text: "no" });
-    electron.emit("ai:event", id, { type: "text", text: "he" });
-    electron.emit("ai:event", id, { type: "done", reason: "stop" });
-    electron.emit("ai:event", id, { type: "text", text: "late" });
-    expect(events).toEqual([
-      { type: "text", text: "he" },
-      { type: "done", reason: "stop" },
-    ]);
-    abort();
-    expect(electron.ipcRenderer.send).toHaveBeenLastCalledWith("ai:abort", id);
   });
 
   it("delivers export pages their files and reports results", () => {

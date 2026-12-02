@@ -36,7 +36,10 @@ export async function fileSignature(path: string) {
   const info = await stat(path);
   if (!info.isFile() || info.size > NATIVE_FILE_LIMIT)
     throw new Error("Invalid native file size.");
-  return [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(":");
+  // Exclude dev and ctimeMs: cloud mounts (e.g. macOS FileProvider / Google Drive)
+  // reassign st_dev across mounts and bump ctimeMs on metadata/materialization changes
+  // even when file contents are unchanged.
+  return [info.ino, info.size, info.mtimeMs].join(":");
 }
 
 /** Hash the bytes once and assemble only the small fields used by the library. */

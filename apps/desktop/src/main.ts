@@ -88,7 +88,6 @@ import {
   DRAWING_IMPORT_EXTENSIONS,
   importDrawing,
 } from "../../web/src/editors/drawing-format";
-import { registerAi } from "./ai";
 import { registerIssueReporter } from "./issue-reporter";
 import { attachWindowTabs, type WindowTabs } from "./window-tabs";
 app.name = "SuiteLeaf";
@@ -101,14 +100,15 @@ if (process.env.SUITELEAF_TEST_DATA) {
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "suiteleaf",
-    privileges: { standard: true, secure: true, supportFetchAPI: true },
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
 ]);
 let window: BrowserWindow | null = null,
   windowTabs: WindowTabs | null = null,
   store: FileStore,
   mode: AppMode = { kind: "single" },
-  dirty = false;
+  dirty = false,
+  startupReady = false;
 function pageContents(): WebContents[] {
   if (windowTabs) return windowTabs.pages();
   return window?.webContents && !window.webContents.isDestroyed() ? [window.webContents] : [];
@@ -342,19 +342,37 @@ function createWindow() {
     (contents, permission) => !!allowPagePermission(contents, permission),
   );
   // The Vite dev page starts with an inline React preamble. The packaged page does not.
+  const devOrigin = process.env.ELECTRON_RENDERER_URL
+    ? new URL(process.env.ELECTRON_RENDERER_URL).origin
+    : null;
+  if (devOrigin && window.webContents.session.webRequest.onBeforeSendHeaders) {
+    window.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
+      const headers = { ...details.requestHeaders };
+      const originKey = Object.keys(headers).find((k) => k.toLowerCase() === "origin");
+      if (originKey && headers[originKey] === devOrigin && !details.url.startsWith(devOrigin)) {
+        headers[originKey] = "suiteleaf://app";
+      }
+      callback({ requestHeaders: headers });
+    });
+  }
   const scriptSrc = process.env.ELECTRON_RENDERER_URL
     ? "script-src 'self' 'unsafe-eval' 'unsafe-inline'"
     : "script-src 'self' 'unsafe-eval'";
-  window.webContents.session.webRequest.onHeadersReceived((details, callback) =>
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        "Content-Security-Policy": [
-          `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ${mode.kind === "cluster" ? new URL(mode.serverUrl).origin : ""} https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
-        ],
-      },
-    }),
-  );
+  window.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders: Record<string, string[]> = { ...details.responseHeaders };
+    if (devOrigin) {
+      const acaoKey = Object.keys(responseHeaders).find(
+        (k) => k.toLowerCase() === "access-control-allow-origin",
+      );
+      if (acaoKey && responseHeaders[acaoKey]?.includes("suiteleaf://app")) {
+        responseHeaders[acaoKey] = [devOrigin];
+      }
+    }
+    responseHeaders["Content-Security-Policy"] = [
+      `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ${mode.kind === "cluster" ? new URL(mode.serverUrl).origin : ""} https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
+    ];
+    callback({ responseHeaders });
+  });
   window.once("ready-to-show", () => {
     if (!hideWindows) return window?.show();
     // Rendered and scriptable, but invisible, click-through, and unfocused.
@@ -461,11 +479,6 @@ function buildMenu() {
             label: "Open…",
             accelerator: "CmdOrCtrl+O",
             click: () => send("open"),
-          },
-          {
-            label: "New Tab",
-            accelerator: "CmdOrCtrl+T",
-            click: () => windowTabs?.newTab(),
           },
           {
             label: "Close Tab",
@@ -665,9 +678,12 @@ else {
       rollbackText,
       deviceId: await ringDeviceId(app.getPath("userData")),
     });
-    if (app.isPackaged || process.env.SUITELEAF_UPDATE_DEV) {
-      initDesktopAutoUpdater({ getWindow: () => window });
-      void getDesktopAutoUpdater()?.checkForUpdates(false);
+    const updater = initDesktopAutoUpdater({
+      getWindow: () => window,
+      onStatus: (status) => broadcast("updater:status", status),
+    });
+    if (updater.canCheckForUpdates()) {
+      void updater.checkForUpdates(false);
     }
     appIcon = setupAppIcon();
     if (hideWindows) app.dock?.hide();
@@ -687,14 +703,6 @@ else {
             "SuiteLeaf",
           );
     documentsWatcher = new DocumentsDirectory(store, () => broadcast("files:changed"));
-    if (mode.kind === "single") {
-      try {
-        await store.setDocumentDirectory(documentsDirectory);
-        await documentsWatcher.set(documentsDirectory);
-      } catch {
-        /* Settings can choose another folder if this one is unavailable. */
-      }
-    }
     app.on("will-quit", () => {
       documentsWatcher.close();
       store.close();
@@ -950,17 +958,27 @@ else {
       if (typeof url !== "string") throw new Error("Invalid sign-in address.");
       return authWindow(url, { parent: window ?? undefined, icon: appIcon });
     });
-    registerAi(
-      register,
-      () => activePage(),
-      (sender) => isPage(sender),
-      () => pageContents(),
+    register("updater:status", () =>
+      (getDesktopAutoUpdater() ?? initDesktopAutoUpdater({ getWindow: () => window })).getStatus(),
     );
+    register("updater:check", () =>
+      (getDesktopAutoUpdater() ?? initDesktopAutoUpdater({ getWindow: () => window })).checkForUpdatesFromRenderer(),
+    );
+    register("updater:install", () => {
+      (getDesktopAutoUpdater() ?? initDesktopAutoUpdater({ getWindow: () => window })).installUpdate();
+    });
     registerIssueReporter(register, () => window, () => activePage());
+    startupReady = true;
     createWindow();
+    if (mode.kind === "single") {
+      void store.setDocumentDirectory(documentsDirectory)
+        .then(() => documentsWatcher.set(documentsDirectory)).catch(() => {
+        /* Settings can choose another folder if this one is unavailable. */
+      });
+    }
   });
   app.on("activate", () => {
-    if (!window) createWindow();
+    if (startupReady && !window) createWindow();
   });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();

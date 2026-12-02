@@ -105,6 +105,28 @@
 .back:hover {
   background: var(--surface-hover);
 }
+.back[aria-disabled="true"] {
+  anchor-name: --workspace-back;
+  cursor: wait;
+}
+.workspace-saving-popover:popover-open {
+  position: fixed;
+  position-anchor: --workspace-back;
+  inset: anchor(bottom) auto auto anchor(left);
+  margin: 8px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--dialog-bg);
+  color: var(--text-primary);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
 .title-block {
   display: flex;
   flex: 1 1 320px;

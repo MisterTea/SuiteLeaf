@@ -1,6 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { DesktopBridge, DesktopTabState, DocumentScanProgress, DocumentScanStatus } from "@suiteleaf/core";
-import type { AiGenerateEvent, AiStatus } from "@suiteleaf/core/ai";
+import type { DesktopBridge, DesktopTabState, DesktopUpdateStatus, DocumentScanProgress, DocumentScanStatus } from "@suiteleaf/core";
 
 function scanProgress(value: unknown): DocumentScanProgress | undefined {
   if (!value || typeof value !== "object") return;
@@ -77,10 +76,16 @@ const bridge: DesktopBridge = {
         const parsed: DesktopTabState[] = [];
         for (const tab of tabs) {
           if (!tab || typeof tab !== "object") return;
-          const { id, title, active } = tab as DesktopTabState;
-          if (typeof id !== "string" || typeof title !== "string" || typeof active !== "boolean") return;
+          const { id, title, active, closable } = tab as DesktopTabState;
+          if (
+            typeof id !== "string" ||
+            typeof title !== "string" ||
+            typeof active !== "boolean" ||
+            typeof closable !== "boolean"
+          )
+            return;
           if (id.length > 80 || title.length > 200) return;
-          parsed.push({ id, title, active });
+          parsed.push({ id, title, active, closable });
         }
         callback(parsed);
       };
@@ -93,31 +98,17 @@ const bridge: DesktopBridge = {
     ipcRenderer.on("menu", listener);
     return () => ipcRenderer.removeListener("menu", listener);
   },
-  ai: {
-    status: () => ipcRenderer.invoke("ai:status"),
-    load: (modelId) => ipcRenderer.invoke("ai:load", modelId),
-    removeDownloaded: (fileName) => ipcRenderer.invoke("ai:remove", fileName),
-    chatTemplate: () => ipcRenderer.invoke("ai:template"),
-    generate: (request, onEvent) => {
-      const id = crypto.randomUUID();
-      const listener = (
-        _event: unknown,
-        eventId: string,
-        event: AiGenerateEvent,
-      ) => {
-        if (eventId !== id) return;
-        if (event.type !== "text")
-          ipcRenderer.removeListener("ai:event", listener);
-        onEvent(event);
-      };
-      ipcRenderer.on("ai:event", listener);
-      ipcRenderer.send("ai:generate", id, request);
-      return () => ipcRenderer.send("ai:abort", id);
-    },
+  desktopUpdater: {
+    status: () => ipcRenderer.invoke("updater:status"),
+    check: () => ipcRenderer.invoke("updater:check"),
+    install: () => ipcRenderer.invoke("updater:install"),
     onStatus: (callback) => {
-      const listener = (_event: unknown, status: AiStatus) => callback(status);
-      ipcRenderer.on("ai:status", listener);
-      return () => ipcRenderer.removeListener("ai:status", listener);
+      const listener = (_event: unknown, status: DesktopUpdateStatus) => {
+        if (!status || typeof status !== "object") return;
+        callback(status);
+      };
+      ipcRenderer.on("updater:status", listener);
+      return () => ipcRenderer.removeListener("updater:status", listener);
     },
   },
 };

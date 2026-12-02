@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { LogOut, Mail, Unplug } from "lucide-react";
+import { LogOut, Mail, Settings, Unplug } from "lucide-react";
 import { createFile } from "@suiteleaf/core";
 import { drive, signOut } from "../node-client";
 import { DriveBrowser, type DriveControl } from "../drive/DriveBrowser";
@@ -8,12 +8,11 @@ import { useNodeSession } from "../drive/SignIn";
 import { useServerSync } from "../drive/status";
 import { AdminLink } from "../admin/Admin";
 import { disconnect, useMode } from "../mode";
-import { formsEnabled } from "../flags";
+import { formsEnabled, mailEnabled } from "../flags";
 import { drawingFromAction, newFile, type NewKind } from "../drawing-home";
 import { useAgentHost } from "../ai/host";
 import { InstallButton } from "../InstallButton";
 import { AiButton } from "../ai/AgentSidebar";
-import { FeedbackButton } from "../feedback/FeedbackButton";
 import { SettingsButton } from "../document-settings";
 import { driveSnapshot, driveTools, type DriveAgentContext } from "../ai/tools/cluster";
 import { assertDriveCreation } from "../ai/tools/file-authorization";
@@ -53,6 +52,7 @@ function AccountChip({
   serverUrl: string;
   onError: (error: string) => void;
 }) {
+  const navigate = useNavigate();
   const session = useNodeSession();
   const { locked } = useMode();
   const [busy, setBusy] = useState(false);
@@ -67,12 +67,23 @@ function AccountChip({
     session.user.name || session.user.username || session.user.email || "";
   return (
     <div className="account-chip">
+      <button
+        type="button"
+        className="sidebar-icon-button"
+        aria-label="Settings"
+        title="Settings"
+        onClick={() => navigate("/settings")}
+      >
+        <Settings size={18} aria-hidden="true" />
+      </button>
       <span className="account-avatar" aria-hidden="true">
         {(name || "?").slice(0, 1).toUpperCase()}
       </span>
       <div className="account-actions">
         <button
+          type="button"
           aria-label="Sign out"
+          title="Sign out"
           disabled={busy}
           onClick={() =>
             leave(async () => {
@@ -80,17 +91,17 @@ function AccountChip({
             })
           }
         >
-          <LogOut size={14} aria-hidden="true" />
+          <LogOut size={16} aria-hidden="true" />
         </button>
         {locked ? null : (
           <button
+            type="button"
             title="Sign out and work on this computer without a server"
             aria-label="Disconnect from server"
             disabled={busy}
             onClick={() => leave(() => disconnectFromServer(serverUrl))}
           >
-            <Unplug size={14} />
-            <span className="account-action-label">Disconnect</span>
+            <Unplug size={16} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -178,7 +189,7 @@ export function ClusterHome({ serverUrl }: { serverUrl: string }) {
       <header className="cluster-menubar" aria-label="SuiteDrive navigation">
         <Logo />
         <nav className="cluster-menubar-nav" aria-label="Workspace">
-          <MailLink />
+          {mailEnabled ? <MailLink /> : null}
           <AdminLink cluster role={session?.user.role} />
         </nav>
         <div className="cluster-menubar-actions">
@@ -238,7 +249,6 @@ export function ClusterHome({ serverUrl }: { serverUrl: string }) {
               />
               <div className="home-app-buttons">
                 <AiButton />
-                <FeedbackButton />
                 <InstallButton />
               </div>
             </div>

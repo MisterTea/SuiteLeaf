@@ -1,8 +1,8 @@
 import { test, expect, _electron as electron } from "@playwright/test";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
-import { readNativeFile } from "../read-native-file";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { parseFileBytes } from "../../packages/core/src";
 import { wordFixture, excelFixture } from "../office-fixtures";
 for (const kind of ["docx", "xlsx"] as const)
   test(`native ${kind} Open → worker conversion → Save As → recovery`, async () => {
@@ -49,9 +49,9 @@ for (const kind of ["docx", "xlsx"] as const)
       );
       await page.getByRole("button", { name: "Save As", exact: true }).click();
       await expect(page.locator(".save-status")).toContainText("Saved to file");
-      const native = await readNativeFile(save);
+      const native = await parseFileBytes(await readFile(save));
       expect(native.kind).toBe(kind === "docx" ? "doc" : "sheet");
-      expect(native.importInfo.sourceFormat).toBe(kind);
+      expect(native.importInfo?.sourceFormat).toBe(kind);
       expect(await readFile(original)).toEqual(bytes);
       await page.getByRole("button", { name: "Back to files" }).click();
       await page.getByRole("link", { name: /Source/ }).click();

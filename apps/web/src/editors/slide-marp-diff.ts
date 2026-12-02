@@ -182,6 +182,7 @@ export function writeSlide(
   }
   if (slide.background?.pinned && slide.background.color)
     lines.splice(1, 0, `<!-- _backgroundColor: ${slide.background.color} -->`);
+  if (slide.hidden) lines.splice(1, 0, "<!-- _hidden: true -->");
   if (slide.notes?.trim()) lines.push("", ...notesLines(slide.notes));
   lines.push("");
   return lines;
@@ -285,6 +286,17 @@ function backgroundEdit(
   return { start: at, end: at, lines: directive };
 }
 
+function visibilityEdit(slide: MarpSlideSource, hidden: boolean): Edit {
+  const directive = `<!-- _hidden: ${hidden} -->`;
+  const lastHidden = slide.comments.findLast((comment) => /^\s*_hidden\s*:/im.test(comment.text));
+  if (lastHidden && /^_hidden\s*:\s*(true|false)$/i.test(lastHidden.text)) {
+    const [start, end] = lastHidden.lines;
+    return { start, end, lines: [directive] };
+  }
+  const end = slide.lines[1];
+  return { start: end, end, lines: ["", directive, ""] };
+}
+
 function notesEdit(
   lines: string[],
   slide: MarpSlideSource,
@@ -345,6 +357,8 @@ export function diffSlide(
     edits.push(backgroundEdit(lines, slide, after.background?.color));
     relayout = "now";
   }
+  if (!!before.hidden !== !!after.hidden)
+    edits.push(visibilityEdit(slide, !!after.hidden));
   if ((before.notes ?? "").trim() !== (after.notes ?? "").trim())
     edits.push(notesEdit(lines, slide, after.notes ?? ""));
 

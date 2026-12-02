@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { ArrowUp, Check, CircleAlert, FileUp, Loader2, RotateCcw, ShieldQuestion, Sparkles, Square, Undo2, X } from "lucide-react";
 import { agentSession, type TranscriptItem } from "./agent";
 import { AssistantSettings, assistantLabel, assistantWhere } from "./assistant-settings";
-import { onAiPreferencesChanged, readAiPreferences } from "./preferences";
+import { onAiPreferencesChanged, readAiPreferences, readModelName } from "./preferences";
 import { setAiRuntime } from "./backend";
 import { useMode } from "../mode";
 import { cursorStore } from "./cursor";
@@ -15,8 +15,9 @@ import { clearTodos, todoStore } from "./todo";
 import { PARSE_ERROR } from "./model-stream";
 import { useAiAccess } from "./access";
 
-/** What the panel calls the assistant: Gemini Nano (Android AICore), FrogNano, Gemma, or the model name the user typed. */
-const assistantName = () => {
+/** What the panel calls the assistant: FrogNano in demo mode, or the active provider's model. */
+const assistantName = (demo = false) => {
+  if (demo) return assistantLabel(readModelName());
   const model = agentSession.model;
   if (
     readAiPreferences().place !== "remote" &&
@@ -311,7 +312,7 @@ export function AgentSidebar() {
           <h2>Assistant</h2>
           <small className="agent-context">{place}</small>
           <small>
-            {assistantName()} · {assistantWhere(demo, mode.kind === "cluster")}
+            {assistantName(demo)} · {assistantWhere(demo, mode.kind === "cluster")}
             {demo && backend ? ` · ${backend}` : ""}
           </small>
         </div>
@@ -335,7 +336,7 @@ export function AgentSidebar() {
       ) : model.state === "ready" && model.fallback ? (
         <details className="agent-fallback">
           <summary>
-            WebNN couldn't run {assistantName()} here, so it runs on {backend}.
+            WebNN couldn't run {assistantName(demo)} here, so it runs on {backend}.
           </summary>
           {model.fallback}
         </details>

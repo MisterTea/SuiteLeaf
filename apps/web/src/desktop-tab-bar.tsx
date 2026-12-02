@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { DesktopTabState } from "@suiteleaf/core";
 
 /** Command on macOS, Ctrl elsewhere. */
@@ -98,27 +98,20 @@ export function DesktopTabBar() {
             >
               {tab.title}
             </button>
-            <button
-              type="button"
-              className="desktop-tab-close"
-              aria-label={`Close ${tab.title}`}
-              title="Close tab"
-              onClick={(event) => close(event, tab.id)}
-            >
-              <X size={14} />
-            </button>
+            {tab.closable ? (
+              <button
+                type="button"
+                className="desktop-tab-close"
+                aria-label={`Close ${tab.title}`}
+                title="Close tab"
+                onClick={(event) => close(event, tab.id)}
+              >
+                <X size={14} />
+              </button>
+            ) : null}
           </div>
         ))}
       </div>
-      <button
-        type="button"
-        className="desktop-tab-new"
-        aria-label="New tab"
-        title="New tab"
-        onClick={() => void window.suiteleaf?.tabs?.open("/", "Files")}
-      >
-        <Plus size={16} />
-      </button>
     </div>
   );
 }

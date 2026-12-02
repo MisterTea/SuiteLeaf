@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiBridge, AiGenerateEvent, AiStatus } from "@suiteleaf/core/ai";
+import type { AiGenerateEvent } from "@suiteleaf/core/ai";
 import { memoryStorage } from "./ai-memory-storage";
 
 const mode = { demo: false };
@@ -83,7 +83,7 @@ describe("choosing the model", () => {
     expect(backend.selectedModel()).toBe("frognano-4b");
     writeAiPreferences({ place: "remote", model: "my-llama" });
     expect(backend.formatModelId()).toBe("my-llama");
-    writeAiPreferences({ place: "server", model: "gemma-4-e4b" });
+    writeAiPreferences({ place: "server", model: "gemma-4-e4b", ollamaModel: "gemma-4-e4b" });
     expect(backend.formatModelId()).toBe("gemma-4-e4b");
     mode.demo = true;
     expect(backend.formatModelId()).toBe("gemma-4-e4b");
@@ -91,13 +91,10 @@ describe("choosing the model", () => {
     expect(backend.formatModelId()).toBe("frognano-4b");
   });
 
-  it("is unavailable when nothing can run it, or the assistant is off", async () => {
+  it("uses the configured local Ollama/LM Studio provider by default, and refuses when assistant is off", async () => {
     const model = backend.localModel();
-    expect(model.status()).toEqual({ state: "error", message: "Connect to a SuiteLeaf server, or choose an OpenAI-compatible endpoint." });
-    expect(await model.load()).toBe(model.status());
-    const events: AiGenerateEvent[] = [];
-    model.generate({ prompt: "", maxTokens: 1, stop: [] }, (e) => events.push(e))();
-    expect(events).toEqual([{ type: "error", message: model.status().message }]);
+    expect(model.status()).toMatchObject({ state: "idle", backend: "remote", model: "gemma4:e4b" });
+    expect((await model.load()).state).toBe("ready");
     expect(model.onStatus(() => {})).toBeTypeOf("function");
     writeAiPreferences({ enabled: false });
     expect(backend.localModel().status().message).toBe("The assistant is off.");
@@ -127,31 +124,13 @@ describe("choosing the model", () => {
     off();
   });
 
-  it("runs the desktop app's llama.cpp model, refusing names it does not ship", async () => {
-    const statuses: ((s: AiStatus) => void)[] = [];
-    const bridge = {
-      status: async () => ({ state: "idle", backend: "llama.cpp" }) as AiStatus,
-      onStatus: (cb: (s: AiStatus) => void) => void statuses.push(cb),
-      load: async (id: string) => ({ state: "ready", backend: "llama.cpp", modelId: id }) as AiStatus,
-      generate: vi.fn(() => () => {}),
-    } as unknown as AiBridge;
-    (window as { suiteleaf?: unknown }).suiteleaf = { ai: bridge };
-    writeAiPreferences({ model: "gemma-4-e4b" });
-    const model = backend.localModel();
-    expect(model.status()).toEqual({ state: "idle", backend: "llama.cpp" });
-    const seen = vi.fn();
-    model.onStatus(seen);
-    statuses[0]({ state: "loading", backend: "llama.cpp" });
-    expect(seen).toHaveBeenCalledWith({ state: "loading", backend: "llama.cpp" });
-    expect(await model.load()).toEqual({ state: "ready", backend: "llama.cpp", modelId: "gemma-4-e4b" });
-    model.generate({ prompt: "hi", maxTokens: 2, stop: [] }, () => {});
-    expect(bridge.generate).toHaveBeenCalled();
-    writeAiPreferences({ model: "my-llama" });
-    expect(await backend.localModel().load()).toEqual({
-      state: "error",
-      backend: "llama.cpp",
-      message: "This computer can run frognano-4b, gemma-4-e4b, or muse-glimmer-30b.",
-    });
+  it("requires an API key when a cloud provider is selected", async () => {
+    writeAiPreferences({ provider: "claude", claudeApiKey: "" });
+    const status = await backend.localModel().load();
+    expect(status.state).toBe("error");
+    expect(status.message).toMatch(/API key/);
+    writeAiPreferences({ claudeApiKey: "sk-ant-test" });
+    expect((await backend.localModel().load()).state).toBe("ready");
   });
 
   it("runs FrogNano through llama.cpp in the browser in serverless mode", () => {
