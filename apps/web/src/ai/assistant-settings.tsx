@@ -50,7 +50,11 @@ export function assistantLabel(name?: string): string {
   const prefs = readAiPreferences();
   const resolved =
     name ??
-    (prefs.place === "remote" ? readModelName() : activeProviderModel(prefs));
+    (prefs.place === "remote"
+      ? readModelName()
+      : window.suiteleaf?.platform === "android" && window.suiteleaf.ai
+        ? "aicore-full"
+        : activeProviderModel(prefs));
   return resolved in AI_MODELS
     ? AI_MODELS[resolved as keyof typeof AI_MODELS].short
     : resolved;
@@ -466,6 +470,7 @@ export function AssistantSettings() {
   const { demo } = useMode();
   const prefs = useAiPreferences();
   if (demo) return null;
+  const isAndroid = window.suiteleaf?.platform === "android";
   return (
     <details className="agent-setup">
       <summary>Assistant settings</summary>
@@ -480,7 +485,67 @@ export function AssistantSettings() {
         />
         Hold edits until Accept
       </label>
-      <AssistantProviderSettings />
+      {isAndroid ? (
+        <>
+          <fieldset>
+            <legend>Where the assistant runs</legend>
+            <label>
+              <input
+                type="radio"
+                name="ai-place"
+                checked={prefs.place === "server"}
+                onChange={() => writeAiPreferences({ place: "server" })}
+              />
+              On this device (Android AICore)
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="ai-place"
+                checked={prefs.place === "remote"}
+                onChange={() => writeAiPreferences({ place: "remote" })}
+              />
+              OpenAI-compatible endpoint
+            </label>
+            {prefs.place === "remote" ? (
+              <label>
+                <input
+                  type="checkbox"
+                  aria-label="Send the open document"
+                  checked={prefs.sendDocument}
+                  onChange={(event) =>
+                    writeAiPreferences({ sendDocument: event.target.checked })
+                  }
+                />
+                Send the open document to this endpoint
+              </label>
+            ) : null}
+          </fieldset>
+          {prefs.place === "remote" ? (
+            <>
+              <label>
+                Model
+                <input
+                  aria-label="Model"
+                  value={prefs.model}
+                  spellCheck={false}
+                  onChange={(event) =>
+                    writeAiPreferences({ model: event.target.value })
+                  }
+                />
+              </label>
+              <RemoteEndpointFields />
+            </>
+          ) : null}
+          <p>
+            {prefs.place === "remote"
+              ? "SuiteLeaf sends each prompt to this endpoint's /v1/completions API."
+              : "SuiteLeaf runs Gemini Nano (Full capability) on-device through Android AICore."}
+          </p>
+        </>
+      ) : (
+        <AssistantProviderSettings />
+      )}
     </details>
   );
 }

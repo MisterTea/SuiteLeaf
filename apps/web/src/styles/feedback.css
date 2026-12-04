@@ -42,6 +42,16 @@ body.slides-presenting .debug-button-floating {
   display: none;
 }
 
+body.agent-open .debug-button-floating {
+  right: calc(var(--agent-width, 340px) + 20px);
+}
+
+@media (max-width: 720px) {
+  body.agent-open .debug-button-floating {
+    display: none;
+  }
+}
+
 .feedback-popover-overlay {
   position: fixed;
   inset: 0;

@@ -356,9 +356,11 @@ export function AgentSidebar() {
                 ? "runs in this browser."
                 : assistantWhere(demo, mode.kind === "cluster") === "on this computer"
                   ? "runs on this computer."
-                  : assistantWhere(demo, mode.kind === "cluster") === "on the server"
-                    ? "runs on the SuiteLeaf server."
-                    : `runs at ${assistantWhere(demo, mode.kind === "cluster")}.`}{" "}
+                  : assistantWhere(demo, mode.kind === "cluster") === "on this device (AICore)"
+                    ? "runs on this device (AICore)."
+                    : assistantWhere(demo, mode.kind === "cluster") === "on the server"
+                      ? "runs on the SuiteLeaf server."
+                      : `runs at ${assistantWhere(demo, mode.kind === "cluster")}.`}{" "}
               It can make mistakes; check its work.
             </p>
           </div>

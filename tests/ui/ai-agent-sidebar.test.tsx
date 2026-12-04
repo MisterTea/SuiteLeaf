@@ -105,6 +105,28 @@ describe("the AI button and layer", () => {
     }
   });
 
+  it("shows Gemini Nano (AICore) in the AI button and sidebar on Android", async () => {
+    window.suiteleaf = {
+      platform: "android",
+      ai: {
+        status: async () => ({ state: "ready", backend: "aicore", modelId: "aicore-full" }),
+        load: async () => ({ state: "ready", backend: "aicore", modelId: "aicore-full" }),
+        chatTemplate: async () => "",
+        generate: () => () => {},
+        onStatus: () => () => {},
+      },
+    } as never;
+
+    render(wrap(<><AiButton /><AgentLayer /></>));
+    const button = screen.getByRole("button", { name: "AI assistant" });
+    expect(button.getAttribute("title")).toBe("Ask Gemini Nano, the on-device assistant");
+    fireEvent.click(button);
+    expect(await screen.findByText("Gemini Nano · on this device (AICore)")).toBeTruthy();
+    expect(screen.getByText(/Gemini Nano runs on this device \(AICore\)\./)).toBeTruthy();
+    expect(screen.getByText("On this device (Android AICore)")).toBeTruthy();
+    fireEvent.click(button);
+  });
+
   it("opens and closes the panel, and disables the button while the assistant is off", async () => {
     render(wrap(<><AiButton /><AgentLayer /></>));
     const button = () => screen.getByRole("button", { name: "AI assistant" }) as HTMLButtonElement;

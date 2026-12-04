@@ -25,8 +25,10 @@ import type {
   NativeAiCoreStatus,
   SuiteLeafAndroidNativePlugin,
 } from "../apps/web/src/android/native-plugin";
+import { normalizeContext } from "@earendil-works/pi-ai";
 import { formatFor } from "../apps/web/src/ai/chat-format";
-import { formatModelId, localModel, setAiRuntime } from "../apps/web/src/ai/backend";
+import { createLocalStreamFn, localModelDescriptor } from "../apps/web/src/ai/model-stream";
+import { formatModelId, localModel, setAiRuntime, usesPiProviderStream } from "../apps/web/src/ai/backend";
 import { reloadAiPreferences } from "../apps/web/src/ai/preferences";
 
 afterEach(() => {
@@ -129,5 +131,55 @@ describe("Android AICore (ModelPreference.FULL) AI bridge & backend", () => {
       arguments: { text: "Hello" },
       raw: '{"name":"insert_text","arguments":{"text":"Hello"}}',
     });
+  });
+
+  it("streams text and tool calls through createLocalStreamFn without hanging on empty thinking markers", async () => {
+    const { plugin, emitEvent } = createMockPlugin();
+    const ai = createAndroidAiBridge(plugin);
+    window.suiteleaf = {
+      platform: "android",
+      ai,
+    } as unknown as DesktopBridge;
+
+    expect(usesPiProviderStream()).toBe(false);
+    const model = localModel();
+    await model.load();
+    const fmt = formatFor(formatModelId());
+    const streamFn = createLocalStreamFn(model, { format: fmt });
+    const stream = await streamFn(
+      localModelDescriptor(fmt.info, "aicore"),
+      normalizeContext({
+        systemPrompt: "You are SuiteLeaf assistant.",
+        messages: [{ role: "user", content: "Say hello", timestamp: Date.now() }],
+        tools: [],
+      }),
+      {},
+    );
+
+    const callId = (plugin.aicoreGenerate as ReturnType<typeof vi.fn>).mock.calls[0][0].id as string;
+    emitEvent({ id: callId, type: "text", text: "Hello from " });
+    emitEvent({ id: callId, type: "text", text: 'AICore! <tool_call>{"name":"ping","arguments":{"x":1}}</tool_call>' });
+    emitEvent({
+      id: callId,
+      type: "done",
+      reason: "stop",
+      promptTokens: 10,
+      cachedTokens: 0,
+      outputTokens: 12,
+      promptMs: 5,
+      generateMs: 20,
+    });
+
+    const result = await stream.result();
+    expect(result.stopReason).toBe("toolUse");
+    expect(result.content).toEqual([
+      { type: "text", text: "Hello from AICore! " },
+      {
+        type: "toolCall",
+        id: expect.any(String),
+        name: "ping",
+        arguments: { x: 1 },
+      },
+    ]);
   });
 });

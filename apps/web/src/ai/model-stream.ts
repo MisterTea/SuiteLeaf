@@ -101,7 +101,7 @@ export function createLocalStreamFn(model: LocalModel, options: LocalStreamOptio
     };
     const format = typeof options.format === "function" ? options.format() : (options.format ?? gemmaFormat);
     const [callOpen, callClose] = format.toolCall;
-    const markers = [callOpen, format.thinking.marker, ...format.info.stop];
+    const markers = [callOpen, format.thinking.marker, ...format.info.stop].filter(Boolean);
     const messages = context.messages as Message[];
     const declared = getCurrentTools(messages);
     const tools = declared.length ? declared : ((context as { tools?: typeof declared }).tools ?? []);
@@ -229,7 +229,7 @@ export function createLocalStreamFn(model: LocalModel, options: LocalStreamOptio
           if (marker === callOpen) {
             mode = "tool";
             done = at + callOpen.length;
-          } else if (marker === format.thinking.marker) {
+          } else if (format.thinking.marker && marker === format.thinking.marker) {
             const { open } = format.thinking;
             if (raw.length < at + open.length && !final) {
               done = at;
