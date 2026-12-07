@@ -236,7 +236,7 @@ describe("app mode", () => {
       const probe = expect(probeServer("https://slow.example")).rejects.toThrow(
         "No SuiteLeaf server",
       );
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.runAllTimersAsync();
       await probe;
     } finally {
       vi.useRealTimers();
@@ -378,10 +378,13 @@ describe("browser storage", () => {
   it("uses the desktop bridge when there is one", async () => {
     const exportFile = vi.fn(async () => "/saved");
     const print = vi.fn(async () => {});
-    window.suiteleaf = { exportFile, print } as never;
+    const save = vi.fn(async () => {});
+    window.suiteleaf = { exportFile, print, save } as never;
     const { storage, exportText, exportBinary, printDocument } =
       await import("../../apps/web/src/storage");
-    expect(storage).toBe(window.suiteleaf);
+    const record = { file: createFile("doc", "Notes") };
+    await storage.save(record);
+    expect(save).toHaveBeenCalledExactlyOnceWith(record);
     expect(await exportText("a.txt", "x")).toBe("/saved");
     expect(await exportBinary("a.bin", new Uint8Array([1]), "x")).toBe(
       "/saved",

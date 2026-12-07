@@ -16,6 +16,7 @@ describe("embedded Supermail build", () => {
     vi.mocked(existsSync).mockReturnValue(false);
     const config = await import("../apps/web/supermail/vite");
     expect(config.supermailAliases("stub.tsx")).toEqual([
+      { find: /^@supermail\/AiCoreSettings$/, replacement: resolve("../android/AiCoreAvailability.tsx") },
       { find: "@supermail/App", replacement: "stub.tsx" },
     ]);
     expect(await config.supermailPlugins()).toEqual([]);
@@ -38,9 +39,10 @@ describe("embedded Supermail build", () => {
       resolve("packages/supermail/src/App.tsx"),
     );
     const aliases = config.supermailAliases("stub.tsx");
-    expect(aliases[0].replacement).toBe(
-      resolve("apps/web/supermail/SuperMailEmbedded.tsx"),
-    );
+    expect(aliases).toContainEqual({
+      find: /^@supermail\/App$/,
+      replacement: resolve("apps/web/supermail/SuperMailEmbedded.tsx"),
+    });
     expect(
       aliases.some((alias) => alias.replacement.includes("fullfat_base64.js")),
     ).toBe(true);

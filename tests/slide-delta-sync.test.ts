@@ -97,10 +97,13 @@ describe("web slide delta sync & background streaming", () => {
       name: "Roadmap.slslides",
     };
 
-    // Initial sync uploads only global.json (with all 4 slides merged inside) = 1 blob!
+    // The first save uploads the merged slide content and the cover image pack.
     const first = await syncSlideDelta(deck, link, { apiFetch: mockApi });
     expect(first.link.versionId).toBe("v2");
-    expect(first.uploadedBlobs).toBe(1);
+    expect(first.uploadedBlobs).toBe(2);
+    const packHashes = Object.keys(first.manifest.imagePacks ?? {});
+    expect(packHashes).toHaveLength(1);
+    expect(uploadedHashes).toEqual(expect.arrayContaining([first.manifest.global.hash, ...packHashes]));
 
     // Edit ONLY slide-3
     uploadedHashes.length = 0;
@@ -110,9 +113,10 @@ describe("web slide delta sync & background streaming", () => {
 
     const second = await syncSlideDelta(edited, first.link, { apiFetch: mockApi });
     expect(second.link.versionId).toBe("v3");
-    // Only updated global.json is uploaded (externalized videos/media are untouched)
+    // A text edit reuses the existing pack.
     expect(second.uploadedBlobs).toBe(1);
-    expect(uploadedHashes).toHaveLength(1);
+    expect(second.manifest.imagePacks).toEqual(first.manifest.imagePacks);
+    expect(uploadedHashes).toEqual([second.manifest.global.hash]);
   });
 
   it("deduplicates concurrent media blob fetches in SlideMediaRegistry", async () => {

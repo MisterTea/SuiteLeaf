@@ -55,7 +55,7 @@ it("does not read unchanged bodies during polling or after restart, and reads on
   await writeFile(path + ".tmp", serializeFile(first));
   await rename(path + ".tmp", path);
   expect(await restarted.syncFolder(docs)).toBe(true);
-  expect(read).toHaveBeenCalledExactlyOnceWith(path);
+  expect(read).toHaveBeenCalledExactlyOnceWith(path, undefined);
   expect(
     (await restarted.list()).find((r) => r.file.id === first.id)?.file.title,
   ).toBe("Third");

@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("electron", async () =>
   (await import("./desktop-electron-fake")).electronModule(),
 );
+vi.mock("electron-updater", () => ({ autoUpdater: undefined }));
 vi.mock("../apps/desktop/src/updates", () => ({
   consumeFailedStart: async (options: {
     text: string | null;

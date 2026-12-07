@@ -120,14 +120,15 @@ describe("other panels", () => {
     }
     act(() => editor.slide().openAnimationPane());
     const pane = screen.getByRole("complementary", { name: /Animation/ });
-    const order = () => [...pane.querySelectorAll("li > button:first-child")].map((row) => row.textContent);
-    fireEvent.click(within(pane).getByRole("button", { name: /^1\./ }));
+    const order = () => within(pane).getAllByRole("region", { name: /^Step \d+$/ })
+      .map((step) => within(step).getByRole("button", { name: /^(One|Two)$/ }).textContent);
+    fireEvent.click(within(pane).getByRole("button", { name: "One" }));
     expect(document.querySelector('.slide-canvas [data-element-id="one"]')!.className).toContain("selected");
     const before = order();
-    expect(before).toHaveLength(2);
-    fireEvent.click(within(pane).getAllByRole("button", { name: /later$/ })[0]);
-    expect(order()).toEqual([...before].reverse().map((row, index) => row!.replace(/^\d+/, String(index + 1))));
-    fireEvent.click(within(pane).getAllByRole("button", { name: /earlier$/ })[1]);
+    expect(before).toEqual(["One", "Two"]);
+    fireEvent.click(within(pane).getByRole("button", { name: "Move One later" }));
+    expect(order()).toEqual(["Two", "One"]);
+    fireEvent.click(within(pane).getByRole("button", { name: "Move One earlier" }));
     expect(order()).toEqual(before);
     fireEvent.click(button("Close panel", pane));
     expect(screen.queryByRole("complementary", { name: /Animation/ })).toBeNull();
