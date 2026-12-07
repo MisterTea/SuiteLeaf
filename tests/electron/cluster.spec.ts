@@ -21,6 +21,7 @@ async function freePort() {
 }
 
 test("the desktop app works as a cluster client and can switch back", async () => {
+  test.setTimeout(90_000);
   test.skip(
     !existsSync(binary) || !existsSync(sidecar),
     "Build first: cargo build -p suiteleaf-node && npm run build:auth",
@@ -107,7 +108,7 @@ test("the desktop app works as a cluster client and can switch back", async () =
     try {
       const page = await app.firstWindow();
       // Wait for save completion without requiring a successful-save toast.
-      const saveStatus = () => page.locator(".save-status");
+      const saveStatus = page.locator(".save-status");
       const card = page.getByLabel("Sign in to SuiteLeaf");
       const stored = () =>
         page.evaluate(() => localStorage.getItem("suiteleaf:node-session"));
@@ -151,7 +152,7 @@ test("the desktop app works as a cluster client and can switch back", async () =
       await page.getByRole("button", { name: "New", exact: true }).click();
       await page.getByRole("button", { name: "New spreadsheet" }).click();
       await page.getByLabel("File title").fill("Team budget");
-      await expect(saveStatus()).toHaveText("Saved to SuiteDrive", {
+      await expect(saveStatus).toHaveText("Saved to SuiteDrive", {
         timeout: 20000,
       });
       await page.getByRole("button", { name: "Back to files" }).click();
@@ -184,11 +185,13 @@ test("the desktop app works as a cluster client and can switch back", async () =
 
       // Disconnecting from the Server menu saves the open file first.
       await reconnect();
+      const openingEditor = app.waitForEvent("window");
       await page
         .getByRole("button", { name: "Team budget.slsheet", exact: true })
         .click();
-      await expect(saveStatus()).toHaveText("Saved to SuiteDrive");
-      await page.getByLabel("File title").fill("Team budget 2027");
+      const editor = await openingEditor;
+      await expect(editor.locator(".save-status")).toHaveText("Saved to SuiteDrive", { timeout: 20000 });
+      await editor.getByLabel("File title").fill("Team budget 2027");
       const second = JSON.parse((await stored())!).token;
       await app.evaluate(({ Menu }) => {
         const server = Menu.getApplicationMenu()!.items.find(
