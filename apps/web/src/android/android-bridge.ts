@@ -1,5 +1,6 @@
 import {
   isNativeName,
+  isSlidePackageBytes,
   kindFromName,
   mimeFor,
   nativeFilename,
@@ -9,11 +10,14 @@ import {
   type DesktopBridge,
   type DocumentScanProgress,
   type FileRecord,
+  type SuiteFile,
 } from "@suiteleaf/core";
 import { importFile } from "../imports";
+import { mediaBlobStore } from "../media-blob-store";
 import { openNotices } from "../same-file";
 import { createAndroidAiBridge } from "./android-ai-bridge";
 import { AndroidFileStore } from "./android-store";
+import { readAndroidSlidePackage, type AndroidSlidePackage } from "./android-slide-package";
 import { createAndroidUpdaterBridge } from "./android-updater";
 import { GoogleDriveApiClient } from "./gdrive-api";
 import { GoogleDriveFsAdapter } from "./gdrive-fs-adapter";
@@ -25,6 +29,7 @@ import {
 } from "./native-plugin";
 
 const MODE_KEY = "suiteleaf:android:mode";
+const RANGE_CHUNK_BYTES = 1024 * 1024;
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -53,6 +58,7 @@ export function createAndroidBridge(
 ): DesktopBridge {
   const filesChangedListeners = new Set<() => void>();
   const scanListeners = new Set<(progress: DocumentScanProgress) => void>();
+  const slideSources = new Map<string, { id: string; pkg: AndroidSlidePackage; close?: () => Promise<void> }>();
 
   // Local IndexedDB store for recent files and offline drafts; external files
   // are read and written directly via Android SAF content:// URIs.
@@ -102,24 +108,108 @@ export function createAndroidBridge(
     }
   }
 
-  const refreshLinkedUri = async (
-    record: FileRecord | undefined,
-    signal?: AbortSignal,
-  ): Promise<FileRecord | undefined> => {
+  const packageFromBytes = (bytes: Uint8Array) => isSlidePackageBytes(bytes)
+    ? readAndroidSlidePackage(bytes.length, async (offset, length) => bytes.subarray(offset, offset + length))
+    : Promise.resolve(undefined);
+
+  const retainSlide = (record: FileRecord, pkg: AndroidSlidePackage, close?: () => Promise<void>) => {
+    const slideSource = crypto.randomUUID();
+    slideSources.set(slideSource, { id: record.file.id, pkg, close });
+    return { ...record, slideSource };
+  };
+
+  const readLinkedSlide = async (path: string, prior: FileRecord | undefined, signal?: AbortSignal) => {
+    const { openSlideRead, readSlideRange, closeSlideRead } = plugin;
+    if (!openSlideRead || !readSlideRange || !closeSlideRead) return;
     signal?.throwIfAborted();
-    if (!record?.path?.startsWith("content://")) return record;
-    try {
-      const fresh = await readDocument(record.path, signal);
+    const requestId = signal ? crypto.randomUUID() : undefined;
+    const cancel = () => {
+      if (requestId) void plugin.cancelDocumentRead({ requestId }).catch(() => {});
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    const handle = await openSlideRead({ uri: path, requestId }).catch(() => undefined)
+      .finally(() => signal?.removeEventListener("abort", cancel));
+    if (!handle?.source || handle.size === undefined) {
       signal?.throwIfAborted();
-      const bytes = base64ToBytes(fresh.base64);
-      const parsed = await parseFileBytes(bytes, kindFromName(fresh.name ?? nativeFilename(record.file)));
-      const merged = { ...parsed, id: record.file.id };
-      return await store.save({ ...record, file: merged, path: record.path }, signal);
+      return;
+    }
+    const { source, size } = handle;
+    const close = () => closeSlideRead({ source }).catch(() => {});
+    let retained = false;
+    try {
+      const pkg = await readAndroidSlidePackage(size, async (offset, length) => {
+        if (offset < 0 || length < 0 || offset + length > size) throw new Error("Invalid presentation byte range.");
+        const result = new Uint8Array(length);
+        for (let pos = 0; pos < length; pos += RANGE_CHUNK_BYTES) {
+          if (!retained) signal?.throwIfAborted();
+          const count = Math.min(RANGE_CHUNK_BYTES, length - pos);
+          const chunk = base64ToBytes((await readSlideRange({ source, offset: offset + pos, length: count })).base64);
+          if (chunk.length !== count) throw new Error("The presentation is truncated.");
+          result.set(chunk, pos);
+        }
+        return result;
+      });
+      signal?.throwIfAborted();
+      if (!pkg) return;
+      const parsed = await pkg.readFile();
+      const file = prior ? { ...parsed, id: prior.file.id } : parsed;
+      const record = await store.rememberLinked({ ...prior, file }, path, undefined, signal);
+      retained = true;
+      return retainSlide(record, pkg, close);
     } catch {
       signal?.throwIfAborted();
-      if (signal) openNotices.set(record.file.id, "Could not refresh the linked file. Opened the saved copy.");
-      return record;
+    } finally {
+      if (!retained) await close();
     }
+  };
+
+  const loadCachedRecord = async (record: FileRecord, lazySlides: boolean, signal?: AbortSignal) => {
+    const id = record.file.id;
+    if (lazySlides && record.file.kind === "slide") {
+      const bytes = await store.getCachedBytes(id);
+      const pkg = bytes && await packageFromBytes(bytes);
+      signal?.throwIfAborted();
+      if (pkg) {
+        const file = await pkg.readFile();
+        signal?.throwIfAborted();
+        return retainSlide({ ...record, file: { ...file, id } }, pkg);
+      }
+    }
+    return store.get(id);
+  };
+
+  const openRecentRecord = async (id: string, signal?: AbortSignal, lazySlides = true, reload = false): Promise<FileRecord | undefined> => {
+    signal?.throwIfAborted();
+    const entry = await store.getCatalog(id);
+    if (!entry) return;
+    const { record, linkedWritePending } = entry;
+    const path = record.path;
+    if (path?.startsWith("content://") && (!linkedWritePending || reload)) {
+      try {
+        if (lazySlides && record.file.kind === "slide") {
+          const ranged = await readLinkedSlide(path, record, signal);
+          if (ranged) return ranged;
+        }
+        const fresh = await readDocument(path, signal);
+        signal?.throwIfAborted();
+        const bytes = base64ToBytes(fresh.base64);
+        const pkg = lazySlides && record.file.kind === "slide" ? await packageFromBytes(bytes) : undefined;
+        const parsed = pkg ? await pkg.readFile() : await parseFileBytes(bytes, kindFromName(fresh.name ?? nativeFilename(record.file)));
+        const loaded = await store.rememberLinked({ ...record, file: { ...parsed, id } }, path, bytes, signal);
+        return pkg ? retainSlide(loaded, pkg) : loaded;
+      } catch {
+        signal?.throwIfAborted();
+        if (signal) openNotices.set(id, "Could not refresh the linked file. Opened the saved copy.");
+      }
+    }
+    return loadCachedRecord(record, lazySlides, signal);
+  };
+
+  const encodeRecord = (file: SuiteFile, source?: string) => {
+    const opened = source && slideSources.get(source);
+    return file.kind === "slide" && opened && opened.id === file.id
+      ? opened.pkg.encode(file, mediaBlobStore.snapshotMemory())
+      : serializeFileBytes(file);
   };
 
   return {
@@ -137,21 +227,48 @@ export function createAndroidBridge(
       return () => void filesChangedListeners.delete(callback);
     },
     list: () => store.list(),
-    get: async (id) => refreshLinkedUri(await store.get(id)),
-    openRecent: async (id, signal) => refreshLinkedUri(await store.get(id), signal),
+    get: (id) => openRecentRecord(id, undefined, false),
+    getLockMetadata: async (id) => {
+      const record = (await store.getCatalog(id))?.record;
+      return record && { kind: record.file.kind, driveLinked: !!record.drive };
+    },
+    openSlidePackage: (id) => openRecentRecord(id),
+    openRecent: openRecentRecord,
+    readSlideMedia: async (id, hash, source) => {
+      const opened = slideSources.get(source);
+      return opened?.id === id ? opened.pkg.readMedia(hash) : null;
+    },
+    closeSlidePackage: async (id, source) => {
+      const opened = slideSources.get(source);
+      if (opened?.id !== id) return;
+      slideSources.delete(source);
+      await opened.close?.();
+    },
     save: async (record) => {
-      const saved = await store.save(record);
-      if (record.path?.startsWith("content://") && plugin.writeDocumentUri) {
-        const bytes = await serializeFileBytes(record.file);
-        await plugin.writeDocumentUri({
-          uri: record.path,
-          base64: bytesToBase64(bytes),
-        });
-      }
-      return { ...saved, path: record.path ?? saved.path };
+      const source = record.slideSource;
+      const opened = source ? slideSources.get(source) : undefined;
+      const write = plugin.writeDocumentUri;
+      const saved = await store.save(record, undefined, {
+        encode: async (file) => {
+          const bytes = await encodeRecord(file, source);
+          if (opened?.id === file.id) {
+            const pkg = await packageFromBytes(bytes);
+            if (!pkg) throw new Error("Could not reopen the saved presentation.");
+            opened.pkg = pkg;
+            await opened.close?.();
+            opened.close = undefined;
+          }
+          return bytes;
+        },
+        writeLinked: write ? async (uri, bytes) => { await write({ uri, base64: bytesToBase64(bytes) }); } : undefined,
+      });
+      return { ...saved, slideSource: source };
     },
     remove: (id) => store.remove(id),
-    reload: async (id) => refreshLinkedUri(await store.reload(id)),
+    reload: async (id) => {
+      const record = (await store.getCatalog(id))?.record;
+      return record?.path?.startsWith("content://") ? openRecentRecord(id, undefined, false, true) : store.reload(id);
+    },
     setTrashed: (ids, trashed) => store.setTrashed(ids, trashed),
     listFolders: () => store.listFolders(),
     createFolder: (parent, name) => store.createFolder(parent, name),
@@ -166,33 +283,32 @@ export function createAndroidBridge(
       if (picked.canceled) return null;
       if (!picked.uri) throw new Error("The file picker did not return a file.");
       onSelected?.();
+      const linkedEntry = picked.uri.startsWith("content://") && picked.writable !== false
+        ? await store.getLinkedCatalog(picked.uri) : undefined;
+      if (linkedEntry?.linkedWritePending) return await loadCachedRecord(linkedEntry.record, true, signal) ?? null;
+      if (picked.writable !== false) {
+        const ranged = await readLinkedSlide(picked.uri, linkedEntry?.record, signal);
+        if (ranged) return ranged;
+      }
       const { base64, mimeType, name = "document.sldoc" } = await readDocument(picked.uri, signal);
       signal?.throwIfAborted();
       const bytes = base64ToBytes(base64);
-      const upload = new File([bytes.buffer as ArrayBuffer], name, {
-        type: mimeType || "application/octet-stream",
-      });
-      const imported = await importFile(upload, undefined, undefined, {
-        shouldStop: () => signal?.aborted === true,
-      });
-      if (!imported) return null;
-      const canWriteBack = Boolean(
-        picked.uri?.startsWith("content://") &&
-          picked.writable !== false &&
-          isNativeName(name),
+      const canWriteBack = picked.uri.startsWith("content://") && picked.writable !== false && isNativeName(name);
+      const pkg = canWriteBack && kindFromName(name) === "slide" ? await packageFromBytes(bytes) : undefined;
+      const imported = pkg ? await pkg.readFile() : await importFile(
+        new File([bytes.buffer as ArrayBuffer], name, { type: mimeType || "application/octet-stream" }),
+        undefined, undefined, { shouldStop: () => signal?.aborted === true },
       );
+      if (!imported) return null;
       // Reuse existing recent entry if the user reopened the same SAF URI.
-      const existing = canWriteBack
-        ? (await store.list()).find((r) => r.path === picked.uri)
-        : undefined;
+      const existing = canWriteBack ? linkedEntry?.record : undefined;
       const file = existing ? { ...imported, id: existing.file.id } : imported;
-      return store.save({
-        file,
-        path: canWriteBack ? picked.uri : undefined,
-      }, signal);
+      if (!canWriteBack) return store.save({ file }, signal);
+      const linked = await store.rememberLinked({ ...existing, file }, picked.uri, bytes, signal);
+      return pkg ? retainSlide(linked, pkg) : linked;
     },
     async saveAs(record: FileRecord): Promise<FileRecord | null> {
-      const bytes = await serializeFileBytes(record.file);
+      const bytes = await encodeRecord(record.file, record.slideSource);
       const res = await plugin.exportDocument({
         name: nativeFilename(record.file),
         mimeType: mimeFor(record.file.kind),
@@ -200,7 +316,7 @@ export function createAndroidBridge(
       });
       if (res.canceled) return null;
       if (res.uri?.startsWith("content://")) {
-        return store.save({ ...record, path: res.uri });
+        return store.rememberLinked(record, res.uri, bytes);
       }
       return store.saveAsCopy(record);
     },

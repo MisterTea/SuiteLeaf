@@ -149,8 +149,7 @@ export function Workspace() {
   const fileCommentsOpen = commentsFile === f.id;
   const goBack = async () => {
     if (savingBeforeBack) return;
-    const desktop = window.suiteleaf && window.suiteleaf.platform !== "android";
-    const onlyIfChanged = !!desktop && !cluster;
+    const onlyIfChanged = !!window.suiteleaf && !cluster;
     const showSaving = f.kind === "slide" && canEdit && !!window.suiteleaf &&
       (!onlyIfChanged || version.current > savedVersion.current);
     if (showSaving) {
@@ -161,7 +160,8 @@ export function Workspace() {
     }
     try {
       await save({ onlyIfChanged });
-      if (alive.current) navigate("/");
+      if (!alive.current) return;
+      if (!(await window.suiteleaf?.tabs?.showFiles()) && alive.current) navigate("/");
     } catch {
       // The save pipeline reports the failure and keeps the editor open.
     } finally {

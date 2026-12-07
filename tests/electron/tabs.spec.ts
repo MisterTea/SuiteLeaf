@@ -4,9 +4,9 @@ import { createFile, serializeFile } from "../../packages/core/src";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-test("command-click opens a document in a new tab and leaves the file list open", async () => {
+test("clicking a document opens a tab and preserves the Files folder", async () => {
   const dir = await mkdtemp(join(tmpdir(), "suiteleaf-electron-tabs-"));
-  const docs = join(dir, "library", "SuiteLeaf");
+  const docs = join(dir, "library", "SuiteLeaf", "Projects");
   await mkdir(docs, { recursive: true });
   await writeFile(join(docs, "Plan.sldoc"), serializeFile({ ...createFile("doc"), title: "Plan" }));
   const app = await electron.launch({
@@ -28,9 +28,12 @@ test("command-click opens a document in a new tab and leaves the file list open"
     const page = await app.firstWindow();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await page.locator(".folder-open").filter({ hasText: "Projects" }).click();
     const fileLink = page.locator(".file-row:not(.folder-row) a").filter({ hasText: "Plan" });
     await expect(fileLink).toBeVisible();
-    await fileLink.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    const openingEditor = app.waitForEvent("window");
+    await fileLink.click();
+    const editor = await openingEditor;
 
     await expect(page.getByRole("tab", { name: "Plan" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Files" })).toBeVisible();
@@ -51,7 +54,9 @@ test("command-click opens a document in a new tab and leaves the file list open"
         return titles;
       }),
     ).toEqual(["Plan"]);
-    expect(await page.evaluate(() => location.hash)).not.toContain("/file/");
+    expect(await page.evaluate(() => location.hash)).toContain("localFolder=Projects");
+    await editor.getByRole("button", { name: "Back to files" }).click();
+    await expect(page.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
     await expect(fileLink).toBeVisible();
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
     expect(errors).toEqual([]);

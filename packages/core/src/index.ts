@@ -372,6 +372,8 @@ export interface DesktopTabState {
 export interface DesktopTabs {
   /** Open `/`, `/file/:id`, or `/shared/:id` in a tab. */
   open(path: string, title?: string): Promise<void>;
+  /** Switch from a document tab to Files. Returns false on the Files page itself. */
+  showFiles(): Promise<boolean>;
   list(): Promise<DesktopTabState[]>;
   activate(id: string): Promise<void>;
   close(id: string): Promise<void>;

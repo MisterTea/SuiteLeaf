@@ -27,9 +27,12 @@ test("opens a packed presentation with lazy image URLs", async () => {
   try {
     const page = await app.firstWindow();
     const entry = page.getByRole("link", { name: "Packed presentation" });
+    const openingEditor = app.waitForEvent("window");
     await entry.click();
-    await expect(page.getByAltText("Packed asset").last()).toHaveAttribute("src", /^blob:/);
-    await page.getByRole("button", { name: "Back to files" }).click();
+    const editor = await openingEditor;
+    await expect(editor.getByAltText("Packed asset").last()).toHaveAttribute("src", /^blob:/);
+    await editor.getByRole("button", { name: "Back to files" }).click();
+    await expect(page.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
     await expect(entry).toBeVisible();
   } finally {
     await app.close();
@@ -54,18 +57,26 @@ test("leaves an unchanged native document without rewriting it", async () => {
   try {
     const page = await app.firstWindow();
     const notes = page.getByRole("link", { name: "Unchanged notes" });
+    const openingEditor = app.waitForEvent("window");
     await notes.click();
-    await expect(page.getByRole("textbox", { name: "Document content" })).toBeVisible();
-    await page.getByRole("button", { name: "Back to files" }).click();
-    await expect(notes).toBeVisible();
+    const editor = await openingEditor;
+    await expect(editor.getByRole("textbox", { name: "Document content" })).toBeVisible();
+    await editor.getByRole("button", { name: "Back to files" }).click();
+    const filesTab = page.getByRole("tab", { name: "Files" });
+    await expect(filesTab).toHaveAttribute("aria-selected", "true");
     expect(await readFile(path, "utf8")).toBe(original);
 
     await notes.click();
-    await page.getByRole("textbox", { name: "Document content" }).fill("Keep this edit");
-    await page.getByRole("button", { name: "Back to files" }).click();
-    await expect(notes).toBeVisible();
+    await expect(editor.getByRole("tab", { name: "Unchanged notes" }))
+      .toHaveAttribute("aria-selected", "true");
+    await editor.getByRole("textbox", { name: "Document content" }).fill("Keep this edit");
+    await editor.getByRole("button", { name: "Back to files" }).click();
+    await expect(filesTab).toHaveAttribute("aria-selected", "true");
     expect(JSON.stringify((await readNativeFile(path)).content)).toContain("Keep this edit");
   } finally {
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.destroy();
+    }).catch(() => {});
     await app.close();
     await rm(dir, { recursive: true, force: true });
   }
@@ -197,11 +208,13 @@ test("native Save As → autosave → external conflict → recovery → reopeni
     const reopened = await app.firstWindow();
     const draft = reopened.getByRole("link", { name: "Untitled document", exact: true });
     await expect(draft).toHaveAccessibleDescription(/Recovery draft available/);
+    const openingEditor = app.waitForEvent("window");
     await draft.click();
+    const editor = await openingEditor;
     await expect(
-      reopened.getByRole("textbox", { name: "Document content" }),
+      editor.getByRole("textbox", { name: "Document content" }),
     ).toContainText("Recovery edit");
-    await expect(reopened.locator(".save-status")).toContainText("Recovered draft");
+    await expect(editor.locator(".save-status")).toContainText("Recovered draft");
     const security = await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(),
     );

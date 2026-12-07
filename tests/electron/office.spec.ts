@@ -54,12 +54,14 @@ for (const kind of ["docx", "xlsx"] as const)
       expect(native.importInfo?.sourceFormat).toBe(kind);
       expect(await readFile(original)).toEqual(bytes);
       await page.getByRole("button", { name: "Back to files" }).click();
+      const openingEditor = app.waitForEvent("window");
       await page.getByRole("link", { name: /Source/ }).click();
+      const editor = await openingEditor;
       if (kind === "docx")
         await expect(
-          page.getByRole("textbox", { name: "Document content" }),
+          editor.getByRole("textbox", { name: "Document content" }),
         ).toContainText("Hello 世界");
-      else await page.getByText("Budget", { exact: true }).first().waitFor();
+      else await editor.getByText("Budget", { exact: true }).first().waitFor();
     } finally {
       await app
         .evaluate(({ BrowserWindow }) =>

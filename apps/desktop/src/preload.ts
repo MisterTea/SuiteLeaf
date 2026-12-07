@@ -80,6 +80,7 @@ const bridge: DesktopBridge = {
   captureScreenshot: () => ipcRenderer.invoke("screenshot:capture"),
   tabs: {
     open: (path, title) => ipcRenderer.invoke("tabs:open", path, title),
+    showFiles: () => ipcRenderer.invoke("tabs:show-files"),
     list: () => ipcRenderer.invoke("tabs:list"),
     activate: (id) => ipcRenderer.invoke("tabs:activate", id),
     close: (id) => ipcRenderer.invoke("tabs:close", id),

@@ -34,26 +34,23 @@ afterEach(() => {
   delete window.suiteleaf;
 });
 
-it("opens a desktop tab for command, ctrl, and middle click", () => {
+it("opens a desktop tab for normal, command, ctrl, and middle click", () => {
   const item = record("Plan");
   const open = vi.fn().mockResolvedValue(undefined);
   window.suiteleaf = { tabs: { open } } as unknown as NonNullable<typeof window.suiteleaf>;
   render(row(item, true));
   const link = screen.getByRole("link", { name: "Plan" });
-  expect(link.getAttribute("title")).toContain("click");
+  expect(link.getAttribute("title")).toBe("Open in a new tab");
 
+  fireEvent.click(link);
   fireEvent.click(link, { metaKey: true });
   fireEvent.click(link, { ctrlKey: true });
   const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 1 });
   link.dispatchEvent(down);
   expect(down.defaultPrevented).toBe(true);
   fireEvent(link, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
-  expect(open).toHaveBeenCalledTimes(3);
+  expect(open).toHaveBeenCalledTimes(4);
   expect(open).toHaveBeenCalledWith(`/file/${item.file.id}`, "Plan");
-
-  open.mockClear();
-  fireEvent.click(link);
-  expect(open).not.toHaveBeenCalled();
 });
 
 it("leaves command-click to the browser when desktop tabs are absent", () => {

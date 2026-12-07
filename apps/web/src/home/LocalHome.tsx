@@ -767,7 +767,11 @@ export function LocalHome() {
                     snippet={snippet}
                     view={filter}
                     desktop={desktop}
-                    onOpen={() => navigate(`/file/${r.file.id}`)}
+                    onOpen={() =>
+                      window.suiteleaf?.tabs
+                        ? openDocumentInNewTab(`/file/${r.file.id}`, r.file.title)
+                        : navigate(`/file/${r.file.id}`)
+                    }
                     onOpenInNewTab={() => openDocumentInNewTab(`/file/${r.file.id}`, r.file.title)}
                     reveal={r.path && fileReveal ? {
                       label: fileReveal.label,

@@ -98,9 +98,9 @@ export function useWorkspaceLoad(
       try {
         const bridge = window.suiteleaf;
         const openPackage = bridge?.openSlidePackage;
-        const loaded = await (openPackage && id
+        const loaded = await (alreadyOpened ?? (openPackage && id
           ? driveQueue.current.enqueue(() => openPackage(id))
-          : getFile());
+          : getFile()));
         if (cancel) {
           if (loaded?.slideSource) await bridge?.closeSlidePackage?.(loaded.file.id, loaded.slideSource);
           return;

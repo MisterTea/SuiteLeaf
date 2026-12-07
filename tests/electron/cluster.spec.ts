@@ -185,12 +185,23 @@ test("the desktop app works as a cluster client and can switch back", async () =
 
       // Disconnecting from the Server menu saves the open file first.
       await reconnect();
+      const budget = page.getByRole("button", { name: "Team budget.slsheet", exact: true });
+      await budget.click({ button: "right" });
       const openingEditor = app.waitForEvent("window");
       await page
-        .getByRole("button", { name: "Team budget.slsheet", exact: true })
+        .getByRole("button", { name: "Open Team budget.slsheet", exact: true })
         .click();
       const editor = await openingEditor;
       await expect(editor.locator(".save-status")).toHaveText("Saved to SuiteDrive", { timeout: 20000 });
+      const tabStrip = editor.getByRole("tablist", { name: "Open documents" });
+      await expect(tabStrip.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "false");
+      await expect(tabStrip.getByRole("tab")).toHaveCount(2);
+      await expect(budget).toBeVisible();
+      await editor.getByRole("button", { name: "Back to files" }).click();
+      await expect(page.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+      await budget.click();
+      await expect(tabStrip.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "false");
+      await expect(tabStrip.getByRole("tab")).toHaveCount(2);
       await editor.getByLabel("File title").fill("Team budget 2027");
       const second = JSON.parse((await stored())!).token;
       await app.evaluate(({ Menu }) => {

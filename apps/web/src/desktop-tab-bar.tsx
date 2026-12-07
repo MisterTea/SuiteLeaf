@@ -2,13 +2,6 @@ import { useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
 import { X } from "lucide-react";
 import type { DesktopTabState } from "@suiteleaf/core";
 
-/** Command on macOS, Ctrl elsewhere. */
-export function tabClickHint(): string | undefined {
-  if (!window.suiteleaf?.tabs) return undefined;
-  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-  return `${mac ? "Command" : "Ctrl"}-click to open in a new tab`;
-}
-
 /** Ctrl-click on macOS is the context-menu gesture, so it must not also open a tab. */
 let contextMenuAt = 0;
 export function noteContextMenu() {
@@ -28,7 +21,7 @@ export function openDocumentInNewTab(path: string, title?: string) {
   window.open(url.href, "_blank");
 }
 
-/** Open a document tab for a modified click. Leaves a normal click alone. */
+/** Open desktop document links in a tab on primary or middle click. */
 export function onDocumentTabClick(
   event: { button?: number; metaKey: boolean; ctrlKey: boolean; preventDefault(): void },
   path: string,
@@ -38,7 +31,7 @@ export function onDocumentTabClick(
   if (!tabs) return;
   // A context menu was just opened with Ctrl-click. That click is not a new tab.
   if (event.ctrlKey && !event.metaKey && event.button !== 1 && Date.now() - contextMenuAt < 500) return;
-  if (event.button !== 1 && !event.metaKey && !event.ctrlKey) return;
+  if (event.button !== undefined && event.button !== 0 && event.button !== 1) return;
   event.preventDefault();
   openDocumentInNewTab(path, title);
 }

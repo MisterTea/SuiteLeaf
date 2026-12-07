@@ -29,6 +29,8 @@ interface PageTab {
   id: string;
   title: string;
   path: string;
+  /** SuiteDrive route that resolved to the current editor. */
+  sharedKey?: string;
   contents: WebContents;
   /** Null for the window's own page. Extra documents are WebContentsViews. */
   view: WebContentsView | null;
@@ -145,22 +147,23 @@ class Host {
   openPath(path: string, title?: string) {
     const key = tabKey(path);
     if (key.startsWith("file:") || key.startsWith("shared:")) {
-      const existing = this.order.find((tab) => tabKey(tab.path) === key);
+      const existing = this.order.find((tab) => tabKey(tab.path) === key || tab.sharedKey === key);
       if (existing) {
         this.activate(existing);
         return;
       }
     }
-    if (this.order.length >= TAB_LIMIT) {
-      this.tell(new Error("Close a tab before opening another."));
-      return;
-    }
     if (path === "/") {
       if (!this.order.includes(this.shell)) this.order.push(this.shell);
       this.shell.title = cleanTitle(title) || "Files";
-      if (hashPath(this.shell.contents.getURL()) !== "/")
+      const shellPath = hashPath(this.shell.contents.getURL()) ?? "";
+      if (shellPath !== "/" && !/^\/drive(?:\/|$)/.test(shellPath))
         void this.shell.contents.executeJavaScript("location.hash='#/'").catch(() => {});
       this.activate(this.shell);
+      return;
+    }
+    if (this.order.length >= TAB_LIMIT) {
+      this.tell(new Error("Close a tab before opening another."));
       return;
     }
     this.createView(path, cleanTitle(title) || "SuiteLeaf");
@@ -370,10 +373,20 @@ class Host {
     });
     const remember = (_event: unknown, url: string) => {
       const path = hashPath(url);
-      if (path) tab.path = path;
+      if (!path) return;
+      const previous = tabKey(tab.path);
+      const next = tabKey(path);
+      if (previous !== next) {
+        tab.sharedKey = previous.startsWith("shared:") && next.startsWith("file:")
+          ? previous
+          : undefined;
+      }
+      tab.path = path;
     };
     contents.on("did-navigate", remember);
-    contents.on("did-navigate-in-page", remember);
+    contents.on("did-navigate-in-page", (event, url, isMainFrame) => {
+      if (isMainFrame) remember(event, url);
+    });
     contents.setWindowOpenHandler(({ url }) => {
       const path = openablePathFromUrl(url, appBase());
       if (path && path !== "/") {
@@ -418,6 +431,12 @@ function registerIpc() {
     const ok = openablePath(path);
     if (!ok) throw new Error("That document can't be opened in a tab.");
     current.openPath(ok, typeof title === "string" ? title : undefined);
+  });
+  ipcMain.handle("tabs:show-files", (event) => {
+    const current = requireHost(event);
+    if (event.sender === current.shell.contents) return false;
+    current.openPath("/");
+    return true;
   });
   ipcMain.handle("tabs:activate", (event, id: unknown) => {
     const current = requireHost(event);

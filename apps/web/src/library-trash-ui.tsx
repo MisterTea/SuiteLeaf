@@ -13,7 +13,7 @@ import {
 import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { FileRecord } from "@suiteleaf/core";
-import { noteContextMenu, onDocumentTabClick, tabClickHint } from "./desktop-tab-bar";
+import { noteContextMenu, onDocumentTabClick } from "./desktop-tab-bar";
 import { DriveMenuPopup, type DriveMenuPopupProps } from "./drive/DriveMenuPopup";
 import { formatModified } from "./drive/status";
 import { recordSaveStatus, syncTargetHost } from "./save-state";
@@ -117,7 +117,7 @@ export function FileLibraryRow({
           to={`/file/${record.file.id}`}
           aria-label={title}
           aria-describedby={described}
-          title={tabClickHint()}
+          title={window.suiteleaf?.tabs ? "Open in a new tab" : undefined}
           onMouseDown={(event) => {
             if (event.button === 1 && window.suiteleaf?.tabs) event.preventDefault();
           }}

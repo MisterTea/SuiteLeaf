@@ -38,6 +38,7 @@ interface AndroidRecordRow {
   fingerprint?: string;
   recovery?: boolean;
   pendingUpload?: boolean;
+  linkedWritePending?: boolean;
   starred?: boolean;
   trashedAt?: string;
 }
@@ -392,6 +393,43 @@ export class AndroidFileStore {
     return rows.map(catalogRecordFromRow);
   }
 
+  async getCatalog(id: string) {
+    await this.init();
+    const row = await this.db.records.get(id);
+    return row && { record: catalogRecordFromRow(row), linkedWritePending: !!row.linkedWritePending };
+  }
+
+  async getLinkedCatalog(path: string) {
+    await this.init();
+    const row = await this.db.records.where("path").equals(path).first();
+    return row && { record: catalogRecordFromRow(row), linkedWritePending: !!row.linkedWritePending };
+  }
+
+  async getCachedBytes(id: string) {
+    await this.init();
+    return (await this.db.bodies.get(id))?.bytes;
+  }
+
+  async rememberLinked(record: FileRecord, path: string, bytes?: Uint8Array, signal?: AbortSignal) {
+    await this.init();
+    return this.transaction(async () => {
+      const file = record.file;
+      const prior = await this.db.records.get(file.id);
+      const fingerprint = bytes ? await sha256Hex(bytes) : prior?.fingerprint;
+      const marks = readLibraryMarks(record);
+      await this.db.transaction("rw", this.db.bodies, this.db.records, async () => {
+        signal?.throwIfAborted();
+        if (bytes) await this.db.bodies.put({ id: file.id, bytes });
+        await this.db.records.put({
+          id: file.id, kind: file.kind, title: file.title, createdAt: file.createdAt,
+          updatedAt: file.updatedAt, path, fingerprint, recovery: false, ...marks,
+        });
+        signal?.throwIfAborted();
+      });
+      return applyLibraryMarks({ ...record, path, fingerprint, recovery: false }, marks);
+    });
+  }
+
   /**
    * Open a document by ID.
    * Downloads content bytes on demand from Google Drive if not cached locally
@@ -411,7 +449,8 @@ export class AndroidFileStore {
         row.cachedChecksum === row.remoteChecksum);
 
     if (cacheFresh && cachedBody) {
-      const file = await parseFileBytes(cachedBody.bytes, row.kind);
+      const parsed = await parseFileBytes(cachedBody.bytes, row.kind);
+      const file = parsed.id === id ? parsed : { ...parsed, id };
       return applyLibraryMarks(
         {
           file,
@@ -514,12 +553,15 @@ export class AndroidFileStore {
   }
 
   /** Save locally immediately, then upload to Google Drive (or queue if offline). */
-  async save(input: FileRecord, signal?: AbortSignal): Promise<FileRecord> {
+  async save(input: FileRecord, signal?: AbortSignal, options?: {
+    encode?: (file: SuiteFile) => Promise<Uint8Array>;
+    writeLinked?: (uri: string, bytes: Uint8Array) => Promise<void>;
+  }): Promise<FileRecord> {
     await this.init();
     return this.transaction(async () => {
       signal?.throwIfAborted();
       const file = parseFile(serializeFile(input.file));
-      const bytes = await serializeFileBytes(file);
+      const bytes = await (options?.encode ?? serializeFileBytes)(file);
       const localFingerprint = await sha256Hex(bytes);
       const existing = await this.db.records.get(file.id);
       const marks = readLibraryMarks(input);
@@ -548,6 +590,7 @@ export class AndroidFileStore {
         fingerprint: localFingerprint,
         recovery: true,
         pendingUpload: true,
+        linkedWritePending: !!(contentUriPath && options?.writeLinked),
         starred: marks.starred ?? existing?.starred,
         trashedAt: marks.trashedAt ?? existing?.trashedAt,
       };
@@ -557,6 +600,16 @@ export class AndroidFileStore {
         await this.db.records.put(draftRow);
         signal?.throwIfAborted();
       });
+
+      if (contentUriPath && options?.writeLinked) {
+        await options.writeLinked(contentUriPath, bytes);
+        const savedRow = { ...draftRow, recovery: false, pendingUpload: false, linkedWritePending: false };
+        await this.db.records.put(savedRow);
+        return applyLibraryMarks(
+          { file, path: contentUriPath, fingerprint: localFingerprint, recovery: false },
+          { starred: savedRow.starred, trashedAt: savedRow.trashedAt },
+        );
+      }
 
       if (!this.connected || !this.isOnline()) {
         await this.emitStatus();

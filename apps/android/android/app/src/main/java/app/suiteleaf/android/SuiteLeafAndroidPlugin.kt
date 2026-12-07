@@ -36,6 +36,7 @@ import com.google.mlkit.genai.prompt.generateContentRequest
 import com.google.mlkit.genai.prompt.generationConfig
 import com.google.mlkit.genai.prompt.modelConfig
 import java.io.InputStream
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -65,6 +66,7 @@ class SuiteLeafAndroidPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val activeDocumentReads = ConcurrentHashMap<String, DocumentRead>()
+    private val slideReads = ConcurrentHashMap<String, SlideRangeSource>()
     private var pendingExportBytes: ByteArray? = null
     private var pendingAuthCall: PluginCall? = null
     private lateinit var authLauncher: ActivityResultLauncher<IntentSenderRequest>
@@ -103,6 +105,13 @@ class SuiteLeafAndroidPlugin : Plugin() {
         super.handleOnDestroy()
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
+        activeDocumentReads.values.forEach {
+            it.signal.cancel()
+            runCatching { it.stream.getAndSet(null)?.close() }
+        }
+        activeDocumentReads.clear()
+        slideReads.values.forEach { runCatching { it.close() } }
+        slideReads.clear()
         generativeModel?.close()
         generativeModel = null
         scope.cancel()
@@ -503,6 +512,69 @@ class SuiteLeafAndroidPlugin : Plugin() {
             put("uri", uri.toString())
             put("writable", writable)
         })
+    }
+
+    @PluginMethod
+    fun openSlideRead(call: PluginCall) {
+        val rawUri = call.getString("uri") ?: return call.reject("Missing document URI.")
+        val requestId = call.getString("requestId")
+        val read = DocumentRead()
+        if (requestId != null && activeDocumentReads.putIfAbsent(requestId, read) != null) {
+            return call.reject("This file read is already active.")
+        }
+        scope.launch {
+            var opened: SlideRangeSource? = null
+            try {
+                val uri = Uri.parse(rawUri)
+                if (uri.scheme != "content" ||
+                    queryDisplayName(uri, read.signal)?.endsWith(".slslides", ignoreCase = true) != true) {
+                    call.resolve(JSObject())
+                    return@launch
+                }
+                val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r", read.signal)
+                val range = descriptor?.let { SlideRangeSource.open(it, context.cacheDir, read.signal, read.stream) }
+                opened = range
+                read.signal.throwIfCanceled()
+                if (range == null) {
+                    call.resolve(JSObject())
+                    return@launch
+                }
+                val source = UUID.randomUUID().toString()
+                slideReads[source] = range
+                opened = null
+                call.resolve(JSObject().apply { put("source", source); put("size", range.size) })
+            } catch (_: Exception) {
+                call.resolve(JSObject())
+            } finally {
+                if (requestId != null) activeDocumentReads.remove(requestId, read)
+                runCatching { opened?.close() }
+            }
+        }
+    }
+
+    @PluginMethod
+    fun readSlideRange(call: PluginCall) {
+        val source = call.getString("source") ?: return call.reject("Missing presentation source.")
+        val offset = call.getInt("offset") ?: return call.reject("Missing presentation offset.")
+        val length = call.getInt("length") ?: return call.reject("Missing presentation length.")
+        scope.launch {
+            try {
+                val opened = slideReads[source] ?: error("The presentation is no longer open.")
+                val bytes = opened.read(offset, length)
+                call.resolve(JSObject().apply { put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP)) })
+            } catch (e: Exception) {
+                call.reject("Could not read presentation data: ${e.message}", e)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun closeSlideRead(call: PluginCall) {
+        val source = call.getString("source") ?: return call.reject("Missing presentation source.")
+        scope.launch {
+            runCatching { slideReads.remove(source)?.close() }
+            call.resolve()
+        }
     }
 
     @PluginMethod

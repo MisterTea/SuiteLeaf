@@ -744,24 +744,30 @@ describe("DriveBrowser", () => {
     delete window.suiteleaf;
   });
 
-  it("opens documents, sheets, and slides in desktop tabs on a normal click", async () => {
+  it("opens native files in desktop tabs from rows and their Open menus", async () => {
     const open = vi.fn().mockResolvedValue(undefined);
     const onOpen = vi.fn();
+    state.items.push(item("drawing", "Diagram.sldraw", null), item("form", "Survey.slform", null));
     window.suiteleaf = { tabs: { open } } as unknown as NonNullable<typeof window.suiteleaf>;
     try {
       render(<DriveBrowser mode="open" inline onOpen={onOpen} />);
       fireEvent.click(await screen.findByRole("button", { name: "Plan.sldoc" }));
       fireEvent.click(screen.getByRole("button", { name: "Budget.slsheet" }));
       fireEvent.click(screen.getByRole("button", { name: "Pitch.slslides" }));
+      fireEvent.click(screen.getByRole("button", { name: "Diagram.sldraw" }));
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Survey.slform" }));
+      fireEvent.click(within(screen.getByRole("menu")).getByRole("button", { name: "Open Survey.slform" }));
       expect(open.mock.calls).toEqual([
         ["/shared/doc", "Plan.sldoc"],
         ["/shared/sheet", "Budget.slsheet"],
         ["/shared/deck", "Pitch.slslides"],
+        ["/shared/drawing", "Diagram.sldraw"],
+        ["/shared/form", "Survey.slform"],
       ]);
       expect(onOpen).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Beds", exact: true }));
       await screen.findByRole("button", { name: "Rows.sldoc" });
-      expect(open).toHaveBeenCalledTimes(3);
+      expect(open).toHaveBeenCalledTimes(5);
     } finally {
       delete window.suiteleaf;
     }

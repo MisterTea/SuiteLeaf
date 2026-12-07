@@ -578,19 +578,27 @@ export function DriveBrowser({
     },
     [onOpenInNewTab],
   );
-  const opensInTab = (name: string, event: { metaKey: boolean; ctrlKey: boolean }) => {
-    if (mode !== "open") return false;
-    if (event.metaKey || event.ctrlKey) return true;
-    if (!inline || !window.suiteleaf?.tabs) return false;
-    const kind = kindFromName(name);
-    return kind === "doc" || kind === "sheet" || kind === "slide" || kind === null;
+  const openFile = (
+    target: { id: string; name: string },
+    load: (signal: AbortSignal) => Promise<void>,
+  ) => {
+    if (inline && window.suiteleaf?.tabs) return openInNewTab(target);
+    return open(target.name, load);
   };
   const choose = (item: DriveItem) => {
     if (item.kind === "file" && mode === "open" && isNativeName(item.name)) {
-      void open(item.name, (signal) => select(item, signal));
+      void openFile(item, (signal) => select(item, signal));
     } else {
       void select(item);
     }
+  };
+  const chooseHit = (hit: DriveSearchHit) => {
+    const resolveHit = async (signal?: AbortSignal) => {
+      const loaded = await drive.get(hit.id, signal);
+      await select(loaded, signal);
+    };
+    if (mode === "open" && isNativeName(hit.name)) void openFile(hit, resolveHit);
+    else void act(() => resolveHit());
   };
   const {
     sharing,
@@ -737,9 +745,7 @@ export function DriveBrowser({
         />
       ) : null}
       {inline && mode === "open" && onOpen ? (
-        <ShareNotices
-          onOpen={(item) => open(item.name, async (signal) => onOpen(item, signal))}
-        />
+        <ShareNotices onOpen={(item) => openFile(item, async (signal) => onOpen(item, signal))} />
       ) : null}
       {kept ? (
         <p className="drive-kept" role="status">
@@ -835,18 +841,12 @@ export function DriveBrowser({
                   className="drive-item drive-search-hit"
                   disabled={busy}
                   onClick={(e) => {
-                    if (opensInTab(hit.name, e)) {
+                    if (mode === "open" && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault();
                       openInNewTab(hit);
                       return;
                     }
-                    const resolveHit = async (signal?: AbortSignal) => {
-                      const loaded = await drive.get(hit.id, signal);
-                      await select(loaded, signal);
-                    };
-                    void (mode === "open" && isNativeName(hit.name)
-                      ? open(hit.name, resolveHit)
-                      : act(() => resolveHit()));
+                    chooseHit(hit);
                   }}
                   onAuxClick={(e) => {
                     if (mode === "open" && e.button === 1) {
@@ -868,12 +868,7 @@ export function DriveBrowser({
                     mode={mode}
                     busy={busy}
                     popupRef={menuPopup}
-                    onOpen={() => {
-                      void open(hit.name, async (signal) => {
-                        const loaded = await drive.get(hit.id, signal);
-                        await select(loaded, signal);
-                      });
-                    }}
+                    onOpen={() => chooseHit(hit)}
                     onOpenInNewTab={() => openInNewTab(hit)}
                     onDownload={() => downloadDriveFile(hit)}
                     onRename={() => renameLoaded(hit.id)}
@@ -953,7 +948,7 @@ export function DriveBrowser({
                   disabled={busy}
                   onClick={(e) => {
                     if (view !== "trash") {
-                      if (item.kind === "file" && opensInTab(item.name, e)) {
+                      if (item.kind === "file" && mode === "open" && (e.metaKey || e.ctrlKey)) {
                         e.preventDefault();
                         openInNewTab(item);
                         return;

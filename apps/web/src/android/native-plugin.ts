@@ -54,6 +54,9 @@ export interface SuiteLeafAndroidNativePlugin {
   revokeGoogleDrive(): Promise<void>;
   openDocument(): Promise<NativeOpenDocumentResult>;
   readDocumentUri(options: { uri: string; requestId?: string }): Promise<NativeReadDocumentResult>;
+  openSlideRead?(options: { uri: string; requestId?: string }): Promise<{ source?: string; size?: number }>;
+  readSlideRange?(options: { source: string; offset: number; length: number }): Promise<{ base64: string }>;
+  closeSlideRead?(options: { source: string }): Promise<void>;
   cancelDocumentRead(options: { requestId: string }): Promise<void>;
   writeDocumentUri?(options: { uri: string; base64: string }): Promise<{ ok: boolean }>;
   exportDocument(options: { name: string; mimeType: string; base64: string }): Promise<NativeExportDocumentResult>;
