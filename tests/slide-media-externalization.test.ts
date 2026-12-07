@@ -118,10 +118,30 @@ describe("externalized slide media and chunked blob upload", () => {
     expect(parts.blobs.get(expectedHash)).toEqual(clip);
   });
 
-  it("uploads large media blobs in bounded Content-Range chunks with progress", async () => {
+  it.each([
+    {
+      bytes: 3500,
+      blobChunkBytes: 1024,
+      expectedRanges: [
+        "bytes 0-1023/3500",
+        "bytes 1024-2047/3500",
+        "bytes 2048-3071/3500",
+        "bytes 3072-3499/3500",
+      ],
+    },
+    { bytes: 4_500_000, expectedRanges: [null] },
+    {
+      bytes: 4_500_001,
+      expectedRanges: ["bytes 0-4499999/4500001", "bytes 4500000-4500000/4500001"],
+    },
+  ])("uploads a $bytes-byte media blob with the expected ranges and progress", async ({
+    bytes,
+    blobChunkBytes,
+    expectedRanges,
+  }) => {
     const deck = createFile("slide", "Chunked Video") as SlideFile;
     const slideId = deck.content.slideOrder[0];
-    const clip = new Uint8Array(3500);
+    const clip = new Uint8Array(bytes);
     for (let i = 0; i < clip.length; i++) clip[i] = (i * 7) % 256;
     const hash = blake3Hex(clip);
     await mediaBlobStore.put(hash, "video/mp4", clip);
@@ -135,7 +155,7 @@ describe("externalized slide media and chunked blob upload", () => {
       src: slmediaUri(hash),
     });
 
-    const receivedRanges: string[] = [];
+    const receivedRanges: (string | null)[] = [];
     const reassembled = new Map<string, Uint8Array>();
 
     const mockApi = vi.fn(async (path: string, init?: RequestInit) => {
@@ -148,8 +168,8 @@ describe("externalized slide media and chunked blob upload", () => {
         const headers = new Headers(init?.headers);
         const range = headers.get("content-range");
         const chunk = init?.body as Uint8Array;
+        if (blobHash === hash) receivedRanges.push(range);
         if (range) {
-          receivedRanges.push(range);
           const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range)!;
           const start = Number(match[1]);
           const end = Number(match[2]);
@@ -188,18 +208,14 @@ describe("externalized slide media and chunked blob upload", () => {
       { nodeUrl: "https://node.test", itemId: "item-1", name: "Chunked Video.slslides" },
       {
         apiFetch: mockApi,
-        blobChunkBytes: 1024,
+        blobChunkBytes,
         onProgress: (accepted, total) => progressEvents.push([accepted, total]),
       },
     );
 
     expect(result.link.versionId).toBe("v1");
-    // 3500 bytes at 1024-byte chunks => 4 Content-Range chunks for the video blob
-    expect(receivedRanges).toContain("bytes 0-1023/3500");
-    expect(receivedRanges).toContain("bytes 1024-2047/3500");
-    expect(receivedRanges).toContain("bytes 2048-3071/3500");
-    expect(receivedRanges).toContain("bytes 3072-3499/3500");
-    expect(reassembled.get(hash)).toEqual(clip);
+    expect(receivedRanges).toEqual(expectedRanges);
+    expect(blake3Hex(reassembled.get(hash)!)).toBe(hash);
     expect(progressEvents.length).toBeGreaterThan(2);
     expect(progressEvents.at(-1)![0]).toBe(progressEvents.at(-1)![1]);
   });
@@ -263,6 +279,40 @@ describe("externalized slide media and chunked blob upload", () => {
     expect(summary).toEqual({ total: 2, cached: 1, downloaded: 1, failed: 0 });
     expect(fetched).toEqual([`/api/drive/items/item-42/blobs/${h2}`]);
     expect(store.getMemory(h2)?.bytes).toEqual(clip2);
+  });
+
+  it("reads just one image entry from a pack using version-scoped ranges", async () => {
+    const { prepareSlidePackage } = await import("@suiteleaf/core");
+    const deck = createFile("slide", "Range") as SlideFile;
+    const slide = deck.content.slides[deck.content.slideOrder[0]];
+    const image = new Uint8Array(100_000).fill(17);
+    for (const [id, data] of [["a", image], ["b", new Uint8Array(150_000).fill(22)]] as const) {
+      slide.elements.push({
+        id, type: "image", x: 0, y: 0, width: 100, height: 100,
+        src: `data:image/png;base64,${Buffer.from(data).toString("base64")}`,
+      });
+    }
+    const parts = await prepareSlidePackage(deck);
+    const hash = blake3Hex(image);
+    const pack = parts.manifest.media[hash].pack!;
+    const bytes = parts.blobs.get(pack)!;
+    const client = new MediaBlobStore();
+    client.registerRemoteDeck("deck", parts.manifest, "v1");
+    let transferred = 0;
+    const apiFetch = vi.fn(async (path: string, init?: RequestInit) => {
+      expect(path).toBe(`/api/drive/items/deck/blobs/${pack}?version=v1`);
+      const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get("range")!)!;
+      const body = bytes.slice(Number(first), Number(last) + 1);
+      transferred += body.length;
+      return new Response(new Uint8Array(body), {
+        status: 206,
+        headers: { "Content-Range": `bytes ${first}-${last}/${bytes.length}` },
+      });
+    });
+    const read = await client.get(hash, { itemId: "deck", apiFetch });
+    expect(read?.mime).toBe("image/png");
+    expect(blake3Hex(read!.bytes)).toBe(hash);
+    expect(transferred).toBeLessThan(bytes.length);
   });
 
   it("aborts syncSlideDelta immediately when signal is cancelled", async () => {

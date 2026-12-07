@@ -310,6 +310,19 @@ async fn run(mut config: Config, init: bool, internal_token: Option<String>) -> 
         }
     }
     admin_api::ensure_an_admin(&db).context("choose an admin")?;
+    let pack_drive = drive.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            let drive = pack_drive.clone();
+            match tokio::task::spawn_blocking(move || drive.collect_image_packs()).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => tracing::warn!(%error, "image pack collection deferred"),
+                Err(error) => tracing::warn!(%error, "image pack collector task failed"),
+            }
+        }
+    });
 
     let (net, events) = if config.cloud {
         let (_, events) = tokio::sync::mpsc::channel(1);

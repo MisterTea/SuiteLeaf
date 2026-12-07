@@ -283,6 +283,7 @@ export function LocalHome() {
     await refresh();
   };
   const desktop = !!window.suiteleaf;
+  const fileReveal = window.suiteleaf?.fileReveal;
   const downloadRecord = (record: FileRecord) => {
     void (async () => {
       const full = (await storage.get(record.file.id)) ?? record;
@@ -768,6 +769,11 @@ export function LocalHome() {
                     desktop={desktop}
                     onOpen={() => navigate(`/file/${r.file.id}`)}
                     onOpenInNewTab={() => openDocumentInNewTab(`/file/${r.file.id}`, r.file.title)}
+                    reveal={r.path && fileReveal ? {
+                      label: fileReveal.label,
+                      onReveal: () =>
+                        void fileReveal.reveal(r.file.id).catch((e) => setError(message(e))),
+                    } : undefined}
                     onDownload={() => downloadRecord(r)}
                     onShare={() => shareRecord(r)}
                     onMove={() => {

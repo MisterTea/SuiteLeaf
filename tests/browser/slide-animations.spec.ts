@@ -48,7 +48,12 @@ test("animation ribbon and pane leave the slide visible and preview the painted 
   const ribbon = page.getByRole("region", { name: "Animations ribbon" });
   const pane = page.getByRole("complementary", { name: "Animation pane" });
   const box = page.locator(".slide-canvas [data-element-id]").first();
+  const unselectedRibbon = (await ribbon.boundingBox())!;
+  const unselectedPane = (await pane.boundingBox())!;
   await box.click();
+  await expect(ribbon.getByRole("button", { name: "Fly in", exact: true })).toBeEnabled();
+  expect((await ribbon.boundingBox())!.height).toBe(unselectedRibbon.height);
+  expect((await pane.boundingBox())!.height).toBe(unselectedPane.height);
   await ribbon.getByRole("button", { name: "Fly in", exact: true }).click();
   await page.getByLabel("Animation duration").fill("2");
   await ribbon.getByRole("button", { name: "Preview", exact: true }).click();
@@ -151,7 +156,7 @@ test("Appear preview visibly resets the slide before revealing each object", asy
     .click();
   await expect(boxes.nth(0)).toHaveCSS("opacity", "1");
   await expect(boxes.nth(1)).toHaveCSS("opacity", "1");
-  // A row preview also resets an already-visible Appear object.
+  // A step preview also resets an already-visible Appear object.
   await page
     .getByRole("complementary", { name: "Animation pane" })
     .getByRole("button", { name: /^Preview / })
@@ -216,8 +221,12 @@ for (const sourceIds of [true, false]) {
     });
     await page.getByRole("button", { name: "Animations", exact: true }).click();
     const layers = page.locator(".slide-canvas [data-element-id]");
+    const badge = page.locator(".slide-animation-mark");
+    await expect(badge).toHaveCount(1);
+    await expect(badge).toHaveAttribute("data-animation-element", "picture");
+    await expect(badge.getByLabel("Animation 1")).toBeVisible();
     await page
-      .getByRole("button", { name: "Preview Picture 1", exact: true })
+      .getByRole("button", { name: "Preview step 1", exact: true })
       .click();
     await expect
       .poll(() =>
@@ -452,4 +461,87 @@ test("highlighting a bullet before choosing an entrance preserves selection and 
   await page.locator(".presenter-slide-box").click();
   await expect(whole).toHaveClass(/zoom-on-click-enter/);
   await expect(whole).toBeVisible();
+});
+
+test("animation steps preview together and accept mouse and touch drops", async ({ page }) => {
+  const now = new Date().toISOString();
+  const file = {
+    format: "suiteleaf", version: 1, id: crypto.randomUUID(), kind: "slide",
+    title: "Grouped animations", createdAt: now, updatedAt: now,
+    content: {
+      id: crypto.randomUUID(), width: 960, height: 540, slideOrder: ["a"],
+      slides: { a: { id: "a", elements: ["A", "B", "C", "D", "E"].map((id, index) => ({
+        id, content: id, type: "text", x: 40 + index * 120, y: 40, width: 100, height: 60,
+        animation: "fade-on-click", animationOrder: index + 1,
+        animationTrigger: index === 2 ? "with" : index === 4 ? "after" : "click",
+      })) } },
+    },
+  };
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await page.goto("/");
+  await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles({
+    name: "Grouped animations.slslides", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await page.getByRole("button", { name: "Animations", exact: true }).click();
+  const pane = page.getByRole("complementary", { name: "Animation pane" });
+  const groups = pane.getByRole("region", { name: /^Step / });
+  const actions = (step: number) => groups.nth(step - 1).locator(".animation-row-label");
+  await expect(groups).toHaveCount(3);
+  await expect(actions(1)).toHaveText(["A"]);
+  await expect(actions(2)).toHaveText(["B", "C"]);
+  await expect(actions(3)).toHaveText(["D", "E"]);
+
+  await pane.getByRole("button", { name: "Preview step 2" }).click();
+  const canvas = page.locator(".slide-canvas");
+  const marks = canvas.locator(".slide-animation-mark");
+  await expect(marks).toHaveText(["1", "2", "3"]);
+  await expect(marks.nth(0)).toHaveAttribute("data-animation-element", "A");
+  await expect(marks.nth(1)).toHaveAttribute("data-animation-element", "B");
+  await expect(marks.nth(2)).toHaveAttribute("data-animation-element", "D");
+  const delays = () => canvas.locator("[data-element-id]").evaluateAll((nodes) =>
+    nodes.map((node) => node.getAnimations().map((animation) => animation.effect?.getTiming().delay)),
+  );
+  await expect.poll(delays).toEqual([[], [650], [650], [], []]);
+  await page.getByRole("button", { name: "Stop preview", exact: true }).click();
+  await pane.getByRole("button", { name: "Preview step 3" }).click();
+  await expect.poll(delays).toEqual([[], [], [], [650], [1250]]);
+  await page.getByRole("button", { name: "Stop preview", exact: true }).click();
+
+  const handle = (name: string) => pane.locator(`[title="Drag ${name} to another step"]`);
+  const point = async (locator: ReturnType<typeof page.locator>) => {
+    const box = (await locator.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const from = await point(handle("C"));
+  const intoGroup = await point(groups.nth(0));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(intoGroup.x, intoGroup.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(actions(1)).toHaveText(["A", "C"]);
+  await expect(actions(2)).toHaveText(["B"]);
+
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const moved = await point(handle("C"));
+  const between = await point(pane.locator('[data-before="2"]'));
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [moved] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [between] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(groups).toHaveCount(4);
+  await expect(actions(1)).toHaveText(["A"]);
+  await expect(actions(2)).toHaveText(["C"]);
+  await expect(actions(3)).toHaveText(["B"]);
+  await expect(actions(4)).toHaveText(["D", "E"]);
+  await expect(marks).toHaveText(["1", "2", "3", "4"]);
+
+  await page.getByRole("button", { name: "Slideshow", exact: true }).click();
+  const show = page.locator(".presenter-slide-box");
+  const object = (id: string) => show.locator(`[data-element-id="${id}"]`);
+  await show.click();
+  await expect(object("A")).toBeVisible();
+  await expect(object("C")).toBeHidden();
+  await show.click();
+  await expect(object("C")).toBeVisible();
+  await expect(object("B")).toBeHidden();
 });

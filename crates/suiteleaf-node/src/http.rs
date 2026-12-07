@@ -116,10 +116,12 @@ pub fn cors(config: &Config) -> CorsLayer {
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
             header::CONTENT_RANGE,
+            header::RANGE,
             header::IF_MATCH,
         ])
         .expose_headers([
             header::ETAG,
+            header::CONTENT_RANGE,
             HeaderName::from_static("set-auth-token"),
             HeaderName::from_static("set-auth-jwt"),
         ])

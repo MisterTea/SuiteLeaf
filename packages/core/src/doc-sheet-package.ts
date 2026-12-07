@@ -898,7 +898,7 @@ export async function parseSuitePackageZip(
   const header = JSON.parse(
     textDecoder.decode(await manifestEntry.async("uint8array")),
   ) as { format?: unknown; version?: unknown; kind?: unknown };
-  if (header.format !== "suiteleaf" || header.version !== 2) {
+  if (header.format !== "suiteleaf" || (header.version !== 2 && !(header.kind === "slide" && header.version === 3))) {
     throw new Error("This SuiteLeaf package version is not supported.");
   }
   if (header.kind === "slide") {

@@ -14,7 +14,7 @@ import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { FileRecord } from "@suiteleaf/core";
 import { noteContextMenu, onDocumentTabClick, tabClickHint } from "./desktop-tab-bar";
-import { DriveMenuPopup } from "./drive/DriveMenuPopup";
+import { DriveMenuPopup, type DriveMenuPopupProps } from "./drive/DriveMenuPopup";
 import { formatModified } from "./drive/status";
 import { recordSaveStatus, syncTargetHost } from "./save-state";
 import { DrawingIcon } from "./drawing-home";
@@ -32,6 +32,7 @@ export function FileLibraryRow({
   desktop,
   onOpen,
   onOpenInNewTab,
+  reveal,
   onDownload,
   onRename,
   onDuplicate,
@@ -51,6 +52,7 @@ export function FileLibraryRow({
   desktop: boolean;
   onOpen?: () => void;
   onOpenInNewTab?: () => void;
+  reveal?: DriveMenuPopupProps["reveal"];
   onDownload?: () => void;
   onRename: () => void;
   onDuplicate: () => void;
@@ -67,8 +69,9 @@ export function FileLibraryRow({
   const trashed = !!record.trashedAt;
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const canOpenMenu = !trashed && (onOpen || onOpenInNewTab || onDownload || onShare || reveal);
   const menu =
-    !trashed && menuAt && (onOpen || onOpenInNewTab || onDownload || onShare) ? (
+    menuAt && canOpenMenu ? (
       <DriveMenuPopup
         item={{ id: record.file.id, name: title, kind: "file" }}
         mode="open"
@@ -77,6 +80,7 @@ export function FileLibraryRow({
         point={menuAt}
         onOpen={onOpen}
         onOpenInNewTab={onOpenInNewTab}
+        reveal={reveal}
         onDownload={onDownload}
         onRename={onRename}
         onMove={onMove}
@@ -101,7 +105,7 @@ export function FileLibraryRow({
       draggable={!!onDragStart && !trashed}
       onDragStart={onDragStart}
       onContextMenu={(event) => {
-        if (trashed || !(onOpen || onOpenInNewTab || onDownload || onShare)) return;
+        if (!canOpenMenu) return;
         event.preventDefault();
         noteContextMenu();
         setMenuAt({ x: event.clientX, y: event.clientY });

@@ -94,10 +94,29 @@ export async function cloudBlobRequest(
     return;
   }
   if (req.method === "GET") {
-    const result = await get(path, { access: "private", useCache: false });
+    const range = req.headers.range;
+    if (range && !/^bytes=\d+-\d+$/.test(range)) {
+      res.writeHead(416).end();
+      return;
+    }
+    const result = await get(path, {
+      access: "private",
+      useCache: false,
+      ...(range ? { headers: { range } } : {}),
+    });
     if (!result || result.statusCode !== 200) {
       res.writeHead(404).end();
       return;
+    }
+    if (range) {
+      const contentRange = result.headers.get("content-range");
+      if (!contentRange) {
+        await result.stream.cancel();
+        res.writeHead(416).end();
+        return;
+      }
+      res.statusCode = 206;
+      res.setHeader("content-range", contentRange);
     }
     res.setHeader("content-type", "application/octet-stream");
     await pipeline(

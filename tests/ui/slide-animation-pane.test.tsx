@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { createFile } from "@suiteleaf/core";
@@ -7,7 +7,7 @@ import { AnimationPane } from "../../apps/web/src/editors/slide-animation-pane";
 
 afterEach(cleanup);
 
-it("shows one click number for an object that follows the previous entrance", async () => {
+it("groups actions by click and previews the whole step", async () => {
   const file = createFile("slide", "Pitch");
   if (file.kind !== "slide") throw new Error("expected slides");
   const slideId = file.content.slideOrder[0]!;
@@ -72,19 +72,17 @@ it("shows one click number for an object that follows the previous entrance", as
     />,
   );
   const pane = screen.getByRole("complementary", { name: "Animation pane" });
-  expect(pane.textContent).toContain("1. Welcome");
-  expect(pane.textContent).toContain("1. Photo");
+  const steps = within(pane).getAllByRole("region", { name: /^Step / });
+  expect(steps).toHaveLength(2);
+  expect(within(steps[0]).getByRole("button", { name: "Welcome" })).toBeTruthy();
+  expect(within(steps[0]).getByRole("button", { name: "Photo" })).toBeTruthy();
+  expect(within(steps[1]).getByRole("button", { name: "Chart" })).toBeTruthy();
   expect(pane.textContent).toContain("After previous");
   expect(pane.textContent).toContain("1.5 s");
   expect(pane.textContent).toContain("5 s");
   expect(pane.textContent).toContain("0.6 s");
   expect(pane.textContent).not.toContain("9000");
   expect(pane.textContent).not.toContain("secret-value");
-  await userEvent.click(
-    screen.getByRole("button", { name: "Preview Welcome" }),
-  );
-  expect(preview).toHaveBeenLastCalledWith("title:entrance");
-  await userEvent.click(screen.getByRole("button", { name: "Preview Photo" }));
-  expect(preview).toHaveBeenLastCalledWith("photo:entrance");
-  expect(pane.textContent).not.toContain("secret-value");
+  await userEvent.click(within(steps[0]).getByRole("button", { name: "Preview step 1" }));
+  expect(preview).toHaveBeenLastCalledWith(1);
 });

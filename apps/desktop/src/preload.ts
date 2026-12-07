@@ -10,6 +10,15 @@ function scanProgress(value: unknown): DocumentScanProgress | undefined {
 }
 
 const bridge: DesktopBridge = {
+  fileReveal: {
+    label:
+      process.platform === "darwin"
+        ? "Reveal in Finder"
+        : process.platform === "win32"
+          ? "Reveal in Explorer"
+          : "Reveal in Folder",
+    reveal: (id) => ipcRenderer.invoke("files:reveal", id),
+  },
   getDocumentsDirectory: () => ipcRenderer.invoke("documents:get"),
   chooseDocumentsDirectory: () => ipcRenderer.invoke("documents:choose"),
   rescanDocumentsDirectory: () => ipcRenderer.invoke("documents:rescan"),
@@ -53,6 +62,10 @@ const bridge: DesktopBridge = {
   list: () => ipcRenderer.invoke("files:list"),
   setTrashed: (ids, trashed) => ipcRenderer.invoke("files:set-trashed", ids, trashed),
   get: (id) => ipcRenderer.invoke("files:get", id),
+  getLockMetadata: (id) => ipcRenderer.invoke("files:lock-metadata", id),
+  openSlidePackage: (id) => ipcRenderer.invoke("slides:open-package", id),
+  readSlideMedia: (id, hash, source) => ipcRenderer.invoke("slides:read-media", id, hash, source),
+  closeSlidePackage: (id, source) => ipcRenderer.invoke("slides:close-package", id, source),
   save: (r) => ipcRenderer.invoke("files:save", r),
   remove: (id) => ipcRenderer.invoke("files:remove", id),
   open: () => ipcRenderer.invoke("files:open"),

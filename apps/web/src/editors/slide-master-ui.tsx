@@ -8,11 +8,13 @@ function MasterElement({
   deckW,
   deckH,
   font,
+  resolveSrc,
 }: {
   el: SlideElement;
   deckW: number;
   deckH: number;
   font: (size: number) => string;
+  resolveSrc: (src: string) => string | undefined;
 }) {
   const style: CSSProperties = {
     position: "absolute",
@@ -23,7 +25,7 @@ function MasterElement({
     pointerEvents: "none",
   };
   if (el.type === "image" && el.src) {
-    return <img src={el.src} alt="" style={{ ...style, objectFit: "contain" }} />;
+    return <img src={resolveSrc(el.src)} alt="" style={{ ...style, objectFit: "contain" }} />;
   }
   return (
     <div
@@ -46,11 +48,13 @@ export function SlideMasterLayer({
   deck,
   font,
   slide,
+  resolveSrc,
 }: {
   deck: Presentation;
   font: (size: number) => string;
   /** The page being drawn. The master page draws its own objects, so the layer stays out of the way. */
   slide?: Slide;
+  resolveSrc: (src: string) => string | undefined;
 }) {
   if (slide?.id === MASTER_PAGE_ID) return null;
   const source = isMasterPage(slide?.id)
@@ -66,7 +70,7 @@ export function SlideMasterLayer({
   return (
     <div className="slide-master-layer" aria-hidden="true">
       {elements.map((el) => (
-        <MasterElement key={el.id} el={el} deckW={deckW} deckH={deckH} font={font} />
+        <MasterElement key={el.id} el={el} deckW={deckW} deckH={deckH} font={font} resolveSrc={resolveSrc} />
       ))}
     </div>
   );

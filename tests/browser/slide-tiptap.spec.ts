@@ -252,11 +252,12 @@ test("paragraph animation badges follow their first lines as the box wraps and r
     { text: "\n", paragraphBreak: true }, { text: "• Second item" }],
   }]));
   const box = page.locator('.slide-canvas [data-element-id="animated"]');
-  await expect(box.locator(".fade-on-click-mark")).toHaveText(["1", "2"]);
+  const marks = page.locator('.slide-canvas [data-animation-element="animated"]');
+  await expect(marks).toHaveText(["1", "2"]);
   for (const width of [1440, 1000]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const index of [1, 2]) {
-      const badge = box.locator(`[data-animation-paragraph="${index}"]`);
+      const badge = marks.and(page.locator(`[data-animation-paragraph="${index}"]`));
       await expect(badge).toBeVisible();
       await expect.poll(async () => {
         const b = (await badge.boundingBox())!;

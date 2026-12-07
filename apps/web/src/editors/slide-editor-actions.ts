@@ -18,6 +18,7 @@ export function useSlideEditorActions(
     undo,
     redo,
     flushMarpDraft,
+    finishText,
     materialize,
     chosenSlides,
     duplicateCurrentSlide,
@@ -34,7 +35,7 @@ export function useSlideEditorActions(
     openSlideComment,
     toggleSlideCommentPanel,
     openSlideResolved,
-  }: Pick<DeckHistoryApi, "undo" | "redo" | "flushMarpDraft" | "materialize"> &
+  }: Pick<DeckHistoryApi, "undo" | "redo" | "flushMarpDraft" | "finishText" | "materialize"> &
     Pick<SlideOrderActions, "chosenSlides" | "duplicateCurrentSlide" | "deleteCurrentSlide" | "slideHidden" | "toggleSlideHidden"> &
     Pick<
       SlideExports,
@@ -97,8 +98,12 @@ export function useSlideEditorActions(
   // Wire editor actions for workspace header
   useEffect(() => {
     onActions({
-      flush: async () => {
+      flush: async (options) => {
         flushMarpDraft();
+        if (options?.pendingOnly) {
+          finishText();
+          if (!state.liveDirty.current) return;
+        }
         onChange(materialize(deckRef.current));
       },
       export: async (format: string) => {

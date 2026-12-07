@@ -136,7 +136,12 @@ test("a theme restyles free text, and reduced motion cuts transitions", async ({
   await page.getByRole("button", { name: "Slide", exact: true }).click();
   await page.getByRole("menuitem", { name: "Transition", exact: true }).click();
   await page.getByRole("button", { name: "Fade", exact: true }).click();
-  await expect(page.locator(".thumbnail-transition")).toHaveCount(2);
+  const badges = page.locator(".thumbnail-transition");
+  await expect(badges).toHaveCount(2);
+  const badge = badges.first();
+  await expect(badge).toHaveAttribute("title", "fade");
+  await badge.hover();
+  expect(await badge.evaluate((element) => element.matches(":hover"))).toBe(true);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.keyboard.press("ControlOrMeta+Enter");

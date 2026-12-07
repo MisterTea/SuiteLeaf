@@ -10,7 +10,7 @@ import { slideTextTrialEnabled } from "./slide-text-trial";
 import { SlideSpellMirror } from "./grid-spelling-ui";
 import { proofingLanguage } from "./proofing-language";
 import { editorFadeAttrs, editorFadeClass } from "./slide-fade-in";
-import { ParagraphAnimationMarks, animationMarks } from "./slide-paragraph-marks";
+import { SlideAnimationMarks } from "./slide-animation-marks";
 import { deckToMarp } from "./slide-marp";
 import { MarpBackdrop, type MarpPages } from "./slide-marp-backdrop";
 import { SlideFace, type SlideBoxProps, type SlideFaceHooks } from "./slide-surface";
@@ -238,11 +238,6 @@ export function editorCanvasHooks(
           />
         </>
     );
-  const activeSlide =
-    deck.slides[state.activeSlideId] ??
-    deck.slides[activeRef.current] ??
-    deck.slides[deck.slideOrder[0]];
-  const marks = animationMarks(activeSlide?.elements ?? []);
   const canvasHooks: SlideFaceHooks = {
     box: (el) => {
       const isSelected = el.id === selectedElementId;
@@ -323,9 +318,6 @@ export function editorCanvasHooks(
       editingId === el.id || !(el.preformatted || el.math || el.content?.includes("$"))
         ? editorText(el)
         : undefined,
-    before: (el) => (
-      <ParagraphAnimationMarks element={el} marks={marks.get(el.id) ?? []} />
-    ),
     after: (el) =>
       el.type === "shape" && el.marpHtml ? (
         <span className="marp-html-label">HTML</span>
@@ -587,6 +579,7 @@ export function SlideCanvasStage({
               index={currentSlideIndex}
               hooks={canvasHooks}
             />
+            <SlideAnimationMarks slide={shownSlide} width={deck.width || 960} height={deck.height || 540} />
             {slideComments.marks}
             {snapGuide?.x != null ? (
               <div

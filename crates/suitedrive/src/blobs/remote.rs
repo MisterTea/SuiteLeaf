@@ -106,6 +106,43 @@ impl RemoteBlobs {
     pub(super) fn get(&self, hash: &Hash) -> Result<Option<Vec<u8>>> {
         blocking(|| self.get_native(hash))
     }
+    pub(super) fn get_range(
+        &self,
+        hash: &Hash,
+        start: u64,
+        end: u64,
+    ) -> Result<Option<(Vec<u8>, u64)>> {
+        blocking(|| {
+            let response = self
+                .client
+                .get(format!("{}/internal/cloud/blobs/{hash}", self.base))
+                .bearer_auth(&self.token)
+                .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
+                .send()?;
+            if matches!(
+                response.status(),
+                StatusCode::NOT_FOUND | StatusCode::RANGE_NOT_SATISFIABLE
+            ) {
+                return Ok(None);
+            }
+            if response.status() != StatusCode::PARTIAL_CONTENT {
+                bail!("Document storage did not return the requested byte range.");
+            }
+            let size = response
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix(&format!("bytes {start}-{end}/")))
+                .and_then(|size| size.parse::<u64>().ok())
+                .filter(|size| *size > end)
+                .ok_or_else(|| anyhow::anyhow!("Invalid document storage byte range."))?;
+            let bytes = response.bytes()?.to_vec();
+            if bytes.len() as u64 != end - start + 1 {
+                bail!("Document storage returned a truncated byte range.");
+            }
+            Ok(Some((bytes, size)))
+        })
+    }
     fn get_native(&self, hash: &Hash) -> Result<Option<Vec<u8>>> {
         let response = self.request(reqwest::Method::GET, &hash.to_string(), None)?;
         if response.status() == StatusCode::NOT_FOUND {

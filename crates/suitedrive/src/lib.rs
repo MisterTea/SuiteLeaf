@@ -68,6 +68,7 @@ use std::{
 };
 
 use anyhow::Context;
+mod image_pack_gc;
 use suitedb::Db;
 use tokio::sync::Notify;
 

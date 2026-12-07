@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FolderInput,
   FolderOpen,
+  FolderSearch,
   Pencil,
   Share2,
   Trash2,
@@ -20,6 +21,7 @@ export interface DriveMenuPopupProps {
   point?: { x: number; y: number } | null;
   onOpen?: () => void;
   onOpenInNewTab?: () => void;
+  reveal?: { label: string; onReveal: () => void };
   onDownload?: () => void;
   onRename?: () => void;
   onMove?: () => void;
@@ -37,6 +39,7 @@ export function DriveMenuPopup({
   point,
   onOpen,
   onOpenInNewTab,
+  reveal,
   onDownload,
   onRename,
   onMove,
@@ -122,6 +125,7 @@ export function DriveMenuPopup({
           )
         : null}
       {file ? entry("Download", `Download ${item.name}`, <Download size={15} />, onDownload) : null}
+      {reveal ? entry(reveal.label, reveal.label, <FolderSearch size={15} />, reveal.onReveal) : null}
       {entry("Rename", `Rename ${item.name}`, <Pencil size={15} />, onRename)}
       {file ? entry("Move", `Move ${item.name}`, <FolderInput size={15} />, onMove) : null}
       {file ? entry("Copy", `Copy ${item.name}`, <Copy size={15} />, onCopy) : null}

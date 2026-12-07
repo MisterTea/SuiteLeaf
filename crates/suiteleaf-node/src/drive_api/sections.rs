@@ -23,6 +23,8 @@ pub(super) struct BootstrapQuery {
     slide: Option<String>,
     section: Option<String>,
     version: Option<String>,
+    #[serde(default, rename = "manifestOnly")]
+    manifest_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +35,8 @@ pub(super) struct BlobQuery {
 #[derive(Deserialize)]
 pub(super) struct MissingRequest {
     hashes: Vec<String>,
+    #[serde(default, rename = "imagePacks")]
+    image_packs: Vec<String>,
 }
 
 /// `GET /api/drive/items/{id}/sections/bootstrap?slide=<id>&version=<v>`
@@ -48,12 +52,17 @@ pub(super) async fn bootstrap(
 ) -> ApiResult<Response> {
     let who = principal(&user);
     let version = q.version.clone();
+    let manifest_only = q.manifest_only;
     let requested_section = q.section.clone().or_else(|| q.slide.clone());
     let result = blocking(&s.drive, move |d| {
         let Some((item, manifest, _)) = d.read_section_manifest(&who, &id, version.as_deref())?
         else {
             return Ok(None);
         };
+        if manifest_only {
+            let _ = d.note_open(&who.id, &item.id, &item.name);
+            return Ok(Some((item, manifest, Value::Null, json!({}))));
+        }
         let global_hash: Hash = manifest
             .global
             .hash
@@ -95,7 +104,7 @@ pub(super) async fn bootstrap(
     let Some((item, manifest, global, sections)) = result else {
         return Ok(Json(json!({ "sectioned": false })).into_response());
     };
-    let version_id = item.head_version_id.clone();
+    let version_id = q.version.clone().or_else(|| item.head_version_id.clone());
     let item_json = item_body(&s, &item).await?;
     let mut response = Json(json!({
         "sectioned": true,
@@ -123,12 +132,41 @@ pub(super) async fn read_blob(
     RequireUser(user): RequireUser,
     Path((id, hash_str)): Path<(String, String)>,
     Query(q): Query<BlobQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let who = principal(&user);
     let hash: Hash = hash_str
         .parse()
         .map_err(|_| DriveError::BadRequest("Invalid blob hash.".into()))?;
     let version = q.version.clone();
+    if let Some(range) = headers.get(header::RANGE) {
+        let bounds = range
+            .to_str()
+            .ok()
+            .and_then(|value| value.strip_prefix("bytes="))
+            .and_then(|value| value.split_once('-'))
+            .and_then(|(start, end)| Some((start.parse::<u64>().ok()?, end.parse::<u64>().ok()?)))
+            .filter(|(start, end)| end >= start && end - start < 4_000_000);
+        let Some((start, end)) = bounds else {
+            return Ok(StatusCode::RANGE_NOT_SATISFIABLE.into_response());
+        };
+        let Some((bytes, size)) = blocking(&s.drive, move |d| {
+            d.read_item_blob_range(&who, &id, version.as_deref(), hash, start, end)
+        })
+        .await?
+        else {
+            return Ok(StatusCode::RANGE_NOT_SATISFIABLE.into_response());
+        };
+        let mut response = (StatusCode::PARTIAL_CONTENT, bytes).into_response();
+        response
+            .headers_mut()
+            .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        response.headers_mut().insert(
+            header::CONTENT_RANGE,
+            HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).expect("numeric range"),
+        );
+        return Ok(response);
+    }
     let bytes = blocking(&s.drive, move |d| {
         d.read_item_blob(&who, &id, version.as_deref(), hash)
     })
@@ -166,7 +204,24 @@ pub(super) async fn missing_blobs(
             .map_err(|_| DriveError::BadRequest(format!("Invalid hash: {raw}")))?;
         hashes.push(hash);
     }
-    let missing = blocking(&s.drive, move |d| d.missing_blobs(&who, &id, &hashes)).await?;
+    let packs = req
+        .image_packs
+        .into_iter()
+        .map(|hash| {
+            hash.parse::<Hash>()
+                .map_err(|_| DriveError::BadRequest("Invalid pack hash.".into()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if packs.iter().any(|hash| !hashes.contains(hash)) {
+        return Err(DriveError::BadRequest("Image pack upload was not requested.".into()).into());
+    }
+    let missing = blocking(&s.drive, move |d| {
+        if !packs.is_empty() {
+            d.stage_image_packs(&who, &id, &packs)?;
+        }
+        d.missing_blobs(&who, &id, &hashes)
+    })
+    .await?;
     let missing_hex: Vec<String> = missing.into_iter().map(|h| h.to_string()).collect();
     Ok(Json(json!({ "missing": missing_hex })).into_response())
 }

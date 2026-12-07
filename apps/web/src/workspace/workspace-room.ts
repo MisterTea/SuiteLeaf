@@ -3,7 +3,7 @@ import { blockTexts, compactSession, parseFileBytes, roomAlreadyHasText, syncPar
 import { useDocumentRoom, shouldSeedDocument } from "../collab/session";
 import { seedSlideRoom } from "../collab/slide-room";
 import { keptLocalCopy } from "../conflict-merge";
-import { drive, getSession } from "../node-client";
+import { drive, getSession, openDriveFile } from "../node-client";
 import { recordSaveStatus, unackedEditCount } from "../save-state";
 import { storage } from "../storage";
 import type { FileRecord } from "@suiteleaf/core";
@@ -90,9 +90,12 @@ export function useWorkspaceRoom(ws: WorkspaceState) {
     onSoloAgain: () => {
       const link = current.current?.drive;
       if (!link) return;
-      void drive.readBytes(link.itemId).then(async ({ bytes, versionId }) => {
-        if (!current.current) return;
-        const remote = await parseFileBytes(bytes, current.current.file.kind);
+      const kind = current.current!.file.kind;
+      const reopen = kind === "slide"
+        ? drive.get(link.itemId).then((item) => openDriveFile(item)).then((record) => ({ remote: record.file, versionId: record.drive?.versionId }))
+        : drive.readBytes(link.itemId).then(async ({ bytes, versionId }) => ({ remote: await parseFileBytes(bytes, kind), versionId }));
+      void reopen.then(({ remote, versionId }) => {
+        if (current.current?.drive?.itemId !== link.itemId) return;
         const localVersions = current.current.file.versions?.length ?? 0;
         if ((remote.versions?.length ?? 0) > localVersions) {
           current.current = {

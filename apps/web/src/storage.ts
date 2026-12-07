@@ -45,11 +45,9 @@ const browserStorage: StorageAdapter = {
       let bytes: Uint8Array;
       if (record.file.kind === "slide") {
         const { mediaBlobStore } = await import("./media-blob-store");
-        const externalBlobs = await mediaBlobStore.collectFor(
-          record.file.content,
-          record.drive ? { itemId: record.drive.itemId } : undefined,
+        bytes = await packSlidePackageZip(
+          await mediaBlobStore.materialize(record.file, record.drive?.itemId ?? record.file.id),
         );
-        bytes = await packSlidePackageZip(record.file, { externalBlobs });
       } else {
         bytes = await serializeFileBytes(record.file);
       }

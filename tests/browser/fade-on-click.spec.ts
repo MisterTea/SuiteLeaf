@@ -45,8 +45,9 @@ test("fade in on click hides one object until the next slideshow click", async (
   await expect(marked).toHaveCount(1);
   await expect(marked.locator(".element-textarea")).toHaveText("September");
   await expect(marked.locator(".element-textarea")).toBeVisible();
-  await expect(marked.locator(".fade-on-click-mark")).toHaveText("1");
-  await expect(marked.locator(".fade-on-click-mark svg")).toBeVisible();
+  const badge = page.locator(".slide-canvas .fade-on-click-mark");
+  await expect(badge).toHaveText("1");
+  await expect(badge.locator("svg")).toBeVisible();
   await expect(
     page.locator(".slide-element .element-textarea").first(),
   ).toHaveText("Q3 update");

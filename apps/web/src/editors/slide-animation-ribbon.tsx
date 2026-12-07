@@ -185,11 +185,6 @@ export function SlideAnimationRibbon({
       <button type="button" className="animation-exit-mode" onClick={onClose}>
         Close animations
       </button>
-      {!element && (
-        <p className="animation-selection-hint">
-          Select an object on the slide to add an effect.
-        </p>
-      )}
     </section>
   );
 }

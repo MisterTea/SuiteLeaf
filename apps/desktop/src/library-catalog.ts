@@ -74,7 +74,7 @@ export async function readCatalogFile(path: string, signal?: AbortSignal) {
         const expected = kindFromName(path);
         if (
           manifest.format !== "suiteleaf" ||
-          manifest.version !== 2 ||
+          (manifest.version !== 2 && !(manifest.kind === "slide" && manifest.version === 3)) ||
           typeof manifest.id !== "string" ||
           !manifest.id ||
           typeof manifest.title !== "string" ||

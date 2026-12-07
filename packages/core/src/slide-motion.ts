@@ -380,12 +380,12 @@ function playbackType(name: string): SlideTransition["type"] {
 }
 
 function readTransition(xml: string): SlideTransition | undefined {
-  const paired = /<p:transition\b([^>]*)>([\s\S]*?)<\/p:transition>/.exec(xml);
-  const single = paired ? null : /<p:transition\b([^>]*)\/>/.exec(xml);
-  const match = paired ?? single;
+  const match = /<p:transition\b([^>]*?)(?:\/>|>([\s\S]*?)<\/p:transition>)/.exec(xml);
   if (!match) return undefined;
   const attrs = match[1] ?? "";
   const inner = (match[2] ?? "").trim();
+  // PowerPoint also writes this element for speed settings with no visual effect.
+  if (!inner) return undefined;
   const adv = /(?:^|\s)advTm="(\d+)"/.exec(attrs);
   const spd = /(?:^|\s)spd="(slow|med|fast)"/.exec(attrs);
   let duration = 0.5;

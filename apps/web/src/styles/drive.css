@@ -345,7 +345,7 @@
   width: 100%;
   text-align: start;
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--surface);
   border-radius: 8px;
   padding: 8px 10px;
   font-size: 14px;
@@ -355,9 +355,13 @@
   flex: 1;
   min-width: 0;
 }
+.move-folder-list button:hover {
+  background: var(--surface-hover);
+}
 .move-folder-list button.is-chosen {
   border-color: var(--google-blue);
-  background: #e8f0fe;
+  background: var(--toolbar-active);
+  color: var(--toolbar-active-text);
   font-weight: 600;
   box-shadow: inset 4px 0 0 var(--google-blue);
 }

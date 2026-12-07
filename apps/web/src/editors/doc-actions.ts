@@ -72,8 +72,9 @@ export function useDocActions({
   useEffect(() => {
     if (!editor) return;
     onActions({
-      flush: async () => {
-        if (!editor || editor.isDestroyed) return;
+      flush: async (options) => {
+        // Local document edits are published synchronously by onUpdate.
+        if (options?.pendingOnly || !editor || editor.isDestroyed) return;
         commitRef.current(editor.getJSON() as JsonNode);
       },
       export: (format) => exportDocument(format),

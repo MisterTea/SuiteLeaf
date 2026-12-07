@@ -86,14 +86,16 @@
   .slide-element.has-fade-on-click { box-shadow: none; }
 }
 
-.paragraph-animation-marks { display: contents; }
-.paragraph-animation-mark {
+.slide-animation-marks {
   position: absolute;
+  inset: 0;
   z-index: 6;
   pointer-events: none;
-  transform: translate(-100%, -50%);
 }
-.paragraph-animation-mark .fade-on-click-mark {
+.slide-animation-mark {
+  position: absolute;
+  display: flex;
+}
+.slide-animation-mark .fade-on-click-mark {
   position: static;
-  vertical-align: top;
 }

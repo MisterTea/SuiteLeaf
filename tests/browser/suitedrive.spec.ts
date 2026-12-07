@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { createFile, parseFileBytes, serializeFile, serializeFileBytes } from "../../packages/core/src";
+import { createFile, diffSlidePackage, parseFileBytes, prepareSlidePackage, serializeFile, serializeFileBytes } from "../../packages/core/src";
 
 const root = resolve(import.meta.dirname, "../..");
 const binary = join(root, "target/debug/suiteleaf-node");
@@ -221,6 +221,59 @@ test.describe("SuiteDrive across two nodes", () => {
       return request.method() === "POST";
     return false;
   };
+
+  test("opens packed slide images through version-scoped byte ranges", async ({ browser }) => {
+    const page = await (await snapshotContext(browser)).newPage();
+    await signUp(page, "packed-deck@example.com");
+    const session = await nodeSession(page);
+    const headers = { authorization: `Bearer ${session.token}` };
+    const deck = createFile("slide", "Packed deck");
+    if (deck.kind !== "slide") throw new Error("Expected a presentation.");
+    const src = "data:image/svg+xml;base64," + Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
+    ).toString("base64");
+    deck.content.slides[deck.content.slideOrder[0]].elements.push({
+      id: "image", type: "image", x: 40, y: 40, width: 100, height: 100,
+      alt: "Packed image", src,
+    });
+    const { id } = await (await fetch(`${session.url}/api/drive/items`, {
+      method: "POST", headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Packed deck.slslides", kind: "file" }),
+    })).json();
+    const item = `${session.url}/api/drive/items/${id}`;
+    const parts = await prepareSlidePackage(deck);
+    const delta = diffSlidePackage(null, parts);
+    for (const [hash, bytes] of delta.changedBlobs) {
+      const response = await fetch(`${item}/blobs/${hash}`, {
+        method: "PUT", headers, body: Buffer.from(bytes),
+      });
+      expect(response.ok).toBe(true);
+    }
+    const saved = await fetch(`${item}/sections/commit`, {
+      method: "POST", headers: { ...headers, "content-type": "application/json" },
+      body: Buffer.from(delta.manifestBytes),
+    });
+    expect(saved.ok).toBe(true);
+    const { headVersionId } = await saved.json();
+    const [pack] = Object.keys(parts.manifest.imagePacks ?? {});
+    await page.reload();
+    const [requested] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url() === `${item}/blobs/${pack}?version=${headVersionId}` && response.status() === 206),
+      page.getByRole("button", { name: "Packed deck.slslides", exact: true }).click(),
+    ]);
+    expect(requested.request().headers().range).toMatch(/^bytes=/);
+    await expect(page.getByAltText("Packed image").last()).toHaveAttribute("src", /^blob:/);
+    await Promise.all([
+      page.waitForResponse((response) =>
+        response.url() === `${item}/sections/bootstrap?manifestOnly=true&version=${headVersionId}` && response.ok()),
+      page.reload(),
+    ]);
+    await expect(page.getByAltText("Packed image").last()).toHaveAttribute("src", /^blob:/);
+    const portable = await fetch(`${item}/content`, { headers });
+    expect(portable.ok).toBe(true);
+    expect((await parseFileBytes(new Uint8Array(await portable.arrayBuffer()))).content).toEqual(deck.content);
+  });
 
   const driveWriteRoute = "**/api/drive/items/**";
 

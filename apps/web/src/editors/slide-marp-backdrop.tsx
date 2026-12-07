@@ -5,6 +5,7 @@ import { SOURCE_LINES } from "./slide-marp-engine";
 import { renderMarpPages, type MarpPages } from "./slide-marp-render";
 import { prepareMarpDocument } from "./slide-marp-runtime";
 import type { LineRange } from "./slide-marp-source";
+import { mediaBlobStore } from "../media-blob-store";
 
 export type { MarpPages };
 /** A page's size and the document a frame shows for it. */
@@ -49,25 +50,33 @@ export function hideRenderedLines(
  * markdown changes unless paused. Unchanged pages carry over from the last
  * drawing, so the frames showing them do not reload.
  */
-export function useMarpPages(deck: Presentation, { paused = false }: { paused?: boolean } = {}) {
+export function useMarpPages(deck: Presentation, { paused = false, mediaId }: { paused?: boolean; mediaId?: string } = {}) {
   const [pages, setPages] = useState<MarpPages | null>(null);
   const deckRef = useRef(deck);
   deckRef.current = deck;
   const latest = useRef<MarpPages | null>(null);
   useEffect(() => {
     if (paused) return;
-    const handle = window.setTimeout(() => {
+    let cancelled = false;
+    const render = async () => {
       let next: MarpPages | null = null;
       try {
-        next = renderMarpPages(deckRef.current, { sourceLines: true, previous: latest.current });
+        const current = deckRef.current;
+        const marpAssets = current.marpAssets && await mediaBlobStore.materialize(current.marpAssets, mediaId);
+        if (cancelled) return;
+        next = renderMarpPages({ ...current, marpAssets }, { sourceLines: true, previous: latest.current });
       } catch (error) {
         console.error(error instanceof Error ? error.message : error);
       }
       latest.current = next;
       setPages(next);
-    }, 150);
-    return () => window.clearTimeout(handle);
-  }, [deck.marp, deck.marpSource, deck.marpAssets, deck.marpSourceDirty, paused]);
+    };
+    const handle = window.setTimeout(() => void render(), 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [deck.marp, deck.marpSource, deck.marpAssets, deck.marpSourceDirty, paused, mediaId]);
   useEffect(() => () => pages?.dispose(), [pages]);
   return pages;
 }

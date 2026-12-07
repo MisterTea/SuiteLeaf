@@ -115,6 +115,7 @@ export function SlideFace({
   index,
   hooks = {},
   still = false,
+  loadMedia = true,
 }: {
   deck: Presentation;
   slide: Slide | undefined;
@@ -122,11 +123,13 @@ export function SlideFace({
   hooks?: SlideFaceHooks;
   /** Print, thumbnails, and handouts draw media as a still picture. */
   still?: boolean;
+  loadMedia?: boolean;
 }) {
   const driveItemId = useContext(SlideDriveItemContext);
+  const master = masterForSlide(deck, slide);
   const [, setMediaTick] = useState(0);
   useEffect(() => {
-    if (!slide) return;
+    if (!slide || !loadMedia) return;
     const videoHashes = new Set(
       slide.elements.flatMap((el) => {
         if (el.type !== "video" || !el.src) return [];
@@ -134,7 +137,7 @@ export function SlideFace({
         return hash ? [hash] : [];
       }),
     );
-    const hashes = collectSlmediaHashes(slide).filter(
+    const hashes = collectSlmediaHashes([slide, master.elements]).filter(
       (h) => !videoHashes.has(h) && !mediaBlobStore.peekObjectUrl(h),
     );
     if (!hashes.length) return;
@@ -151,12 +154,12 @@ export function SlideFace({
     return () => {
       cancelled = true;
     };
-  }, [slide, driveItemId]);
+  }, [slide, driveItemId, loadMedia, master.elements]);
 
   const resolveFaceSrc = (raw: string | undefined) => {
     const mapped = marpMediaSrc(raw, deck.marpAssets);
     if (mapped && isSlmediaUri(mapped)) {
-      return mediaBlobStore.peekObjectUrl(mapped) ?? mapped;
+      return mediaBlobStore.peekObjectUrl(mapped) ?? undefined;
     }
     return mapped;
   };
@@ -170,6 +173,7 @@ export function SlideFace({
       <SlideMasterLayer
         deck={deck}
         slide={slide}
+        resolveSrc={resolveFaceSrc}
         font={(size) => `calc(${size} * var(--slide-pt, 1) * 1px)`}
       />
       {slide?.elements.filter((el) => intersectsSlide(el, w, h)).map((raw) => {

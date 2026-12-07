@@ -4,7 +4,7 @@ import { createFile, serializeFile } from "../../packages/core/src";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-test("the file menu opens, downloads, renames, moves, copies, and shares", async () => {
+test("the file menu opens, reveals, downloads, renames, moves, copies, and shares", async () => {
   test.setTimeout(90_000);
   const dir = await mkdtemp(join(tmpdir(), "suiteleaf-electron-menu-"));
   const docs = join(dir, "library", "SuiteLeaf");
@@ -22,12 +22,13 @@ test("the file menu opens, downloads, renames, moves, copies, and shares", async
     output += String(chunk);
   });
   try {
-    await app.evaluate(({ dialog }, downloaded) => {
+    await app.evaluate(({ dialog, shell }, downloaded) => {
       (dialog as any).showMessageBoxSync = () => {
         console.log("suiteleaf-test: menu prompt");
         return 1;
       };
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: downloaded });
+      shell.showItemInFolder = (path) => console.log(`suiteleaf-test: revealed ${path}`);
     }, downloaded);
     const page = await app.firstWindow();
     const errors: string[] = [];
@@ -35,6 +36,9 @@ test("the file menu opens, downloads, renames, moves, copies, and shares", async
     const fileLink = (name: string) =>
       page.getByRole("link", { name, exact: true });
     const menuFor = (name: string) => page.getByRole("menu", { name: `Actions for ${name}` });
+    const revealLabel = process.platform === "darwin" ? "Reveal in Finder"
+      : process.platform === "win32" ? "Reveal in Explorer"
+      : "Reveal in Folder";
     await expect(fileLink("Plan")).toBeVisible();
 
     await fileLink("Plan").click({ button: "right" });
@@ -43,6 +47,7 @@ test("the file menu opens, downloads, renames, moves, copies, and shares", async
     for (const name of [
       "Open Plan",
       "Open Plan in a new tab",
+      revealLabel,
       "Download Plan",
       "Rename Plan",
       "Move Plan",
@@ -76,6 +81,12 @@ test("the file menu opens, downloads, renames, moves, copies, and shares", async
     await fileLink("Plan").click({ button: "right" });
     await menuFor("Plan").getByRole("button", { name: "Copy Plan", exact: true }).click();
     await expect(fileLink("Plan copy")).toBeVisible();
+    await fileLink("Plan copy").click({ button: "right" });
+    const copyMenu = menuFor("Plan copy");
+    await expect(copyMenu).toBeVisible();
+    await expect(copyMenu.getByRole("button", { name: revealLabel, exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(copyMenu).toHaveCount(0);
 
     await fileLink("Plan").click({ button: "right" });
     await menuFor("Plan").getByRole("button", { name: "Open Plan in a new tab", exact: true }).click();
@@ -104,6 +115,10 @@ test("the file menu opens, downloads, renames, moves, copies, and shares", async
 
     await page.locator(".folder-row").filter({ hasText: "Garden" }).locator(".folder-open").click();
     await expect(fileLink("Sketch")).toBeVisible();
+    await fileLink("Sketch").click({ button: "right" });
+    await menuFor("Sketch").getByRole("button", { name: revealLabel, exact: true }).click();
+    await expect.poll(() => output).toContain(`suiteleaf-test: revealed ${join(docs, "Garden", "Plan.sldoc")}`);
+    await expect(menuFor("Sketch")).toHaveCount(0);
     await fileLink("Sketch").click({ button: "right" });
     await menuFor("Sketch").getByRole("button", { name: "Open Sketch", exact: true }).click();
     await expect(page.locator("[aria-label='Document content']")).toBeVisible();

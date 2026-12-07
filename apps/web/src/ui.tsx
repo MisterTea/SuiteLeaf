@@ -397,7 +397,8 @@ export function Tool({
   );
 }
 export type EditorActions = {
-  flush: () => Promise<void>;
+  /** Commit buffered edits. A full flush may also refresh the editor's stored representation. */
+  flush: (options?: { pendingOnly?: boolean }) => Promise<void>;
   /** Undefined once the browser downloads it; on the desktop, the saved path or null if cancelled. */
   export: (format: string) => Promise<string | null | void>;
   print: () => Promise<void>;

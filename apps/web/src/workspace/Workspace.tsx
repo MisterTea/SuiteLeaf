@@ -149,7 +149,10 @@ export function Workspace() {
   const fileCommentsOpen = commentsFile === f.id;
   const goBack = async () => {
     if (savingBeforeBack) return;
-    const showSaving = f.kind === "slide" && canEdit && !!window.suiteleaf;
+    const desktop = window.suiteleaf && window.suiteleaf.platform !== "android";
+    const onlyIfChanged = !!desktop && !cluster;
+    const showSaving = f.kind === "slide" && canEdit && !!window.suiteleaf &&
+      (!onlyIfChanged || version.current > savedVersion.current);
     if (showSaving) {
       setSavingBeforeBack(true);
       // Yield before flushing and cloning the deck.
@@ -157,7 +160,7 @@ export function Workspace() {
       if (!alive.current) return;
     }
     try {
-      await save();
+      await save({ onlyIfChanged });
       if (alive.current) navigate("/");
     } catch {
       // The save pipeline reports the failure and keeps the editor open.

@@ -32,9 +32,10 @@ export interface VideoGateState {
   total: number;
   loadedBytes: number;
   error: string | null;
+  images?: boolean;
   onCancel: () => void;
   onRetry: () => void;
-  onPresentAnyway: () => void;
+  onPresentAnyway?: () => void;
 }
 
 /** Download every deck video that is not already in the local media cache. */
@@ -58,16 +59,17 @@ export async function downloadDeckVideos(
 /** Shown while Present waits for videos that are not on this device yet. */
 export function VideoDownloadDialog({ gate }: { gate: VideoGateState }) {
   const done = gate.total > 0 ? Math.min(gate.completed, gate.total) : 0;
+  const media = gate.images ? "images" : "videos";
   const label = gate.error
     ? gate.error
-    : `Downloading videos for the slideshow (${done} of ${gate.total})`;
+    : `Loading ${media} for the slideshow (${done} of ${gate.total})`;
   return createPortal(
     <div className="modal-overlay" onClick={(e) => e.stopPropagation()}>
       <div
         className="gdocs-dialog node-dialog drive-opening-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Downloading videos"
+        aria-label={gate.images ? "Loading images" : "Downloading videos"}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="dialog-body drive-opening">
@@ -77,7 +79,7 @@ export function VideoDownloadDialog({ gate }: { gate: VideoGateState }) {
           </label>
           <p>
             {formatByteProgress(gate.loadedBytes)} saved on this device.
-            {gate.error ? " You can retry, or present without the videos that failed." : ""}
+            {gate.error && gate.onPresentAnyway ? " You can retry, or present without the videos that failed." : ""}
           </p>
         </div>
         <div className="dialog-footer">
@@ -86,7 +88,7 @@ export function VideoDownloadDialog({ gate }: { gate: VideoGateState }) {
               Retry
             </button>
           ) : null}
-          {gate.error ? (
+          {gate.error && gate.onPresentAnyway ? (
             <button type="button" className="dialog-text-btn" onClick={gate.onPresentAnyway}>
               Present anyway
             </button>

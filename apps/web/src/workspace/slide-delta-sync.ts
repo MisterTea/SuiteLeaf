@@ -2,9 +2,10 @@ import {
   diffDocPackage,
   diffSheetPackage,
   diffSlidePackage,
+  collectSlmediaHashes,
   nativeFilename,
   splitDoc,
-  splitPresentation,
+  prepareSlidePackage,
   splitSheet,
   type DocFile,
   type DocPackageManifest,
@@ -18,8 +19,8 @@ import { DriveConflict, api, drive, type DriveItem } from "../node-client";
 import { contentRangeHeader } from "../upload-queue";
 import { mediaBlobStore } from "../media-blob-store";
 
-/** Max single-request blob PUT size before switching to `Content-Range` chunks (under hosted proxy limits). */
-export const DEFAULT_BLOB_CHUNK_BYTES = Math.floor(3.5 * 1024 * 1024);
+/** Raw request body limit that matches the default Vercel Functions cap. */
+export const DEFAULT_BLOB_CHUNK_BYTES = 4_500_000;
 
 const IMPORT_CANCELLED = "Import cancelled. The original file is unchanged.";
 function throwIfAborted(signal?: AbortSignal) {
@@ -108,11 +109,21 @@ export async function syncSectionedDelta(
     // played stay as manifest entries copied from the last synced package.
     const externalBlobs = mediaBlobStore.snapshotMemory();
     const prevMedia = previous?.kind === "slide" ? previous.media : undefined;
-    const parts = splitPresentation(file, {
+    const prev = previous?.kind === "slide" ? previous : null;
+    for (const hash of collectSlmediaHashes(file)) {
+      const entry = prevMedia?.[hash];
+      if (!entry?.mime.startsWith("image/") || entry.pack || externalBlobs.has(hash)) continue;
+      const url = `/api/drive/items/${encodeURIComponent(link.itemId)}/blobs/${hash}`;
+      const response = await apiFetch(link.versionId ? `${url}?version=${encodeURIComponent(link.versionId)}` : url, { signal });
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length !== entry.size) throw new Error("SuiteDrive returned an incomplete image.");
+      externalBlobs.set(hash, { mime: entry.mime, bytes });
+    }
+    const parts = await prepareSlidePackage(file, {
       externalBlobs,
+      previousManifest: prev,
       ...(prevMedia ? { retainedMedia: prevMedia } : {}),
     });
-    const prev = previous?.kind === "slide" ? previous : null;
     const delta = diffSlidePackage(prev, parts);
     manifest = parts.manifest;
     manifestBytes = delta.manifestBytes;
@@ -140,12 +151,15 @@ export async function syncSectionedDelta(
   let missingHashes: string[] = [];
   if (candidateHashes.length > 0) {
     throwIfAborted(signal);
+    const imagePacks = manifest.kind === "slide" && manifest.imagePacks
+      ? candidateHashes.filter((hash) => manifest.kind === "slide" && !!manifest.imagePacks?.[hash])
+      : [];
     const missingRes = await apiFetch(
       `/api/drive/items/${encodeURIComponent(link.itemId)}/sections/missing`,
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ hashes: candidateHashes }),
+        body: JSON.stringify({ hashes: candidateHashes, ...(imagePacks.length ? { imagePacks } : {}) }),
         ...(signal ? { signal } : {}),
       },
     );
@@ -309,6 +323,8 @@ export async function syncSectionedDelta(
 
   options.onProgress?.(totalBytes, totalBytes);
   rememberSyncedManifest(link.itemId, manifest);
+  if (manifest.kind === "slide")
+    mediaBlobStore.registerRemoteDeck(link.itemId, manifest, item.headVersionId ?? undefined);
   return {
     link: {
       ...link,

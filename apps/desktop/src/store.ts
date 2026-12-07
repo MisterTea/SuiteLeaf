@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { LibraryBodies } from "./library-bodies";
+import { DesktopSlidePackageReader } from "./slide-package-reader";
 import { catalogFile, fileSignature, readCatalogFile } from "./library-catalog";
 import {
   mkdir,
@@ -15,10 +16,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { readDraftBackup, writeDraftBackup } from "./draft-backup";
 import {
   applyLibraryMarks,
+  assemblePresentation,
+  blake3Hex,
+  collectSlmediaHashes,
+  hydrateMediaRefs,
   driveLinkSchema,
   isNativeName,
   kindFromName,
   nativeFilename,
+  packSlidePackageZip,
   parseFile,
   parseFileBytes,
   readLibraryMarks,
@@ -87,6 +93,7 @@ export class FileStore {
   private bodies!: LibraryBodies;
   private scanned = new Map<string, { signature: string; file: FileRecord["file"]; hash: string }>();
   private records = new Map<string, FileRecord>();
+  private openSlides = new Map<string, DesktopSlidePackageReader>();
   /** Paths removed from the library, keyed to the file contents at that time. */
   private dismissed = new Map<string, string>();
   /** Every folder under the documents folder at the last scan, as absolute paths. */
@@ -164,6 +171,8 @@ export class FileStore {
     }
   }
   close() {
+    for (const reader of this.openSlides.values()) void reader.close().catch(() => {});
+    this.openSlides.clear();
     this.database?.close();
   }
   /**
@@ -593,8 +602,57 @@ export class FileStore {
   async list() {
     return structuredClone([...this.records.values()]);
   }
+  getLockMetadata(id: string) {
+    const record = this.records.get(id);
+    if (!record) return undefined;
+    return { kind: record.file.kind, driveLinked: !!record.drive };
+  }
+  savedPath(id: string) {
+    const record = this.records.get(id);
+    return record?.trashedAt ? undefined : record?.path;
+  }
   private hydrate(record: FileRecord): FileRecord {
     return { ...record, file: this.bodies.get(record.file.id) };
+  }
+  async openSlidePackage(id: string): Promise<FileRecord | undefined> {
+    const record = this.records.get(id);
+    if (!record?.path || record.recovery || record.file.kind !== "slide" || record.drive)
+      return this.get(id);
+    const reader = new DesktopSlidePackageReader(record.path);
+    await reader.pin();
+    try {
+      if ((await reader.readManifest()).version === 3) {
+        const parts = await reader.bootstrap();
+        const [history, blobs] = await Promise.all([reader.readHistory(), reader.readFonts()]);
+        const file = assemblePresentation({ ...parts, blobs, ...(history ? { history } : {}) }, { hydrateMedia: false });
+        await this.openSlides.get(id)?.close();
+        this.openSlides.set(id, reader);
+        // The pinned file is the baseline until a successful save returns its new fingerprint.
+        return { ...record, file, fingerprint: undefined, slideSource: reader.source };
+      }
+    } catch (error) {
+      // Legacy JSON has no ZIP directory. The regular parser reports invalid native files.
+      if (reader.manifest?.version === 3) throw error;
+    } finally {
+      if (this.openSlides.get(id) !== reader) await reader.close();
+    }
+    return this.get(id);
+  }
+  async readSlideMedia(id: string, hash: string, source?: string) {
+    const reader = this.openSlides.get(id);
+    const entry = reader?.manifest?.media[hash];
+    if (!reader || !entry || (source && reader.source !== source)) return null;
+    const bytes = await reader.readMedia(hash);
+    if (!bytes || blake3Hex(bytes) !== hash) throw new Error("Presentation media is missing or damaged.");
+    return { mime: entry.mime, bytes };
+  }
+  async closeSlidePackage(id: string, source?: string) {
+    await this.transaction(async () => {
+      const reader = this.openSlides.get(id);
+      if (!reader || (source && reader.source !== source)) return;
+      this.openSlides.delete(id);
+      await reader.close();
+    });
   }
   async get(id: string) {
     const record = this.records.get(id);
@@ -615,10 +673,31 @@ export class FileStore {
     }
     return this.hydrate(record);
   }
-  async openPath(path: string) {
+  async openPath(path: string, lazySlides = false) {
     return this.transaction(async () => {
-      const full = resolve(path),
-        bytes = await readFile(full),
+      const full = resolve(path);
+      if (lazySlides && kindFromName(full) === "slide") {
+        const reader = new DesktopSlidePackageReader(full);
+        const manifest = await reader.readManifest().catch(() => undefined);
+        const known = manifest && this.records.get(manifest.id);
+        // Duplicate detection still needs the complete record when the same
+        // document ID appears at a different path.
+        if (manifest?.version === 3 && (!known || known.path === full) && !known?.drive) {
+          if (known?.recovery) return this.hydrate(known);
+          const parts = await reader.bootstrap();
+          const record = applyLibraryMarks({
+            file: assemblePresentation(parts, { hydrateMedia: false }),
+            path: full,
+            recovery: false,
+            fingerprint: known?.fingerprint,
+          }, readLibraryMarks(known ?? {}));
+          this.records.set(manifest.id, catalog(record));
+          await this.persist();
+          await this.remember(full);
+          return record;
+        }
+      }
+      const bytes = await readFile(full),
         file = await parseFileBytes(bytes, kindFromName(full));
       const existing = this.records.get(file.id);
       if (existing?.recovery && existing.path === full)
@@ -656,11 +735,25 @@ export class FileStore {
     return this.transaction(async () => {
       const file = parseFile(serializeFile(input.file));
       const old = this.records.get(file.id);
+      const reader = file.kind === "slide" ? this.openSlides.get(file.id) : undefined;
+      const previousManifest = reader?.manifest;
+      const externalBlobs = new Map<string, { mime: string; bytes: Uint8Array }>();
+      const media = new Map<string, Uint8Array>();
+      if (previousManifest) {
+        for (const hash of collectSlmediaHashes(file)) {
+          const blob = await this.readSlideMedia(file.id, hash);
+          if (!blob) throw new Error("A required presentation image could not be recovered.");
+          externalBlobs.set(hash, blob);
+          media.set(hash, blob.bytes);
+        }
+      }
       const drive = input.drive ?? old?.drive;
       const marks = readLibraryMarks(input);
       const keep = (r: FileRecord) => {
         const next = applyLibraryMarks(r, marks);
-        if (!onDisk(next)) this.bodies.put(file);
+        if (!onDisk(next)) this.bodies.put(previousManifest
+          ? hydrateMediaRefs(file, previousManifest.media, media)
+          : file);
         this.records.set(file.id, catalog(next));
         return next;
       };
@@ -680,9 +773,12 @@ export class FileStore {
           "The saved file is missing or inaccessible. Use Save As; your recovery draft is safe.",
         );
       }
-      if (fingerprint(disk) !== (input.fingerprint ?? old.fingerprint))
+      const expected = input.fingerprint ?? await reader?.fingerprint() ?? old.fingerprint;
+      if (fingerprint(disk) !== expected)
         throw new FileConflict();
-      const outBytes = await serializeFileBytes(file);
+      const outBytes = file.kind === "slide" && reader
+        ? await packSlidePackageZip(file, { previousManifest, externalBlobs, readPack: (hash) => reader.readPack(hash) })
+        : await serializeFileBytes(file);
       await atomicWrite(old.path, outBytes);
       const saved = keep({
         file,
@@ -697,8 +793,18 @@ export class FileStore {
   }
   async saveAs(input: FileRecord, path: string) {
     return this.transaction(async () => {
-      const file = parseFile(serializeFile(input.file)),
-        outBytes = await serializeFileBytes(file),
+      const file = parseFile(serializeFile(input.file));
+      const reader = file.kind === "slide" ? this.openSlides.get(file.id) : undefined;
+      const externalBlobs = new Map<string, { mime: string; bytes: Uint8Array }>();
+      if (reader) for (const hash of collectSlmediaHashes(file)) {
+        const blob = await this.readSlideMedia(file.id, hash);
+        if (!blob) throw new Error("A required presentation image could not be recovered.");
+        externalBlobs.set(hash, blob);
+      }
+      const outBytes = file.kind === "slide" && reader
+        ? await packSlidePackageZip(file, { previousManifest: reader.manifest, externalBlobs, readPack: (hash) => reader.readPack(hash) })
+        : await serializeFileBytes(file);
+      const
         full = resolve(path);
       await atomicWrite(full, outBytes);
       const r = applyLibraryMarks(

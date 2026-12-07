@@ -1,6 +1,6 @@
 use std::{
     fmt, fs,
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     str::FromStr,
 };
@@ -11,6 +11,47 @@ mod remote;
 
 /// Content is split into chunks of this size before hashing.
 pub const CHUNK_SIZE: usize = 1024 * 1024;
+
+/// Objects used by one version, including media referenced by sectioned files.
+/// The lookup can span multiple archives during an incremental restore.
+pub(crate) fn version_objects(
+    content: Hash,
+    get: impl Fn(&Hash) -> Result<Option<Vec<u8>>>,
+) -> Result<Option<std::collections::BTreeSet<Hash>>> {
+    let Some(encoded) = get(&content)? else {
+        return Ok(None);
+    };
+    if Hash::of(&encoded) != content {
+        bail!("Version storage index is corrupt.");
+    }
+    let index = Manifest::decode(&encoded)?;
+    let mut objects = std::collections::BTreeSet::from([content]);
+    objects.extend(index.chunks.iter().copied());
+    if let Some(first) = index.chunks.first() {
+        let Some(initial) = get(first)? else {
+            return Ok(None);
+        };
+        if Hash::of(&initial) != *first {
+            bail!("Version content is corrupt.");
+        }
+        if initial.starts_with(b"{") {
+            let mut bytes = initial;
+            for hash in index.chunks.iter().skip(1) {
+                let Some(chunk) = get(hash)? else {
+                    return Ok(None);
+                };
+                if Hash::of(&chunk) != *hash {
+                    bail!("Version content is corrupt.");
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            if let Some(manifest) = crate::sections::SlideSectionManifest::try_parse(&bytes) {
+                objects.extend(manifest.referenced_hashes()?);
+            }
+        }
+    }
+    Ok(Some(objects))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Hash(#[serde(with = "serde_bytes")] pub [u8; 32]);
@@ -139,6 +180,30 @@ impl BlobStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
         }
+    }
+
+    pub(crate) fn get_range(
+        &self,
+        hash: &Hash,
+        start: u64,
+        end: u64,
+    ) -> Result<Option<(Vec<u8>, u64)>> {
+        if let Some(remote) = &self.remote {
+            return remote.get_range(hash, start, end);
+        }
+        let mut file = match fs::File::open(self.path(hash)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let size = file.metadata()?.len();
+        if end >= size || end < start {
+            return Ok(None);
+        }
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = vec![0; usize::try_from(end - start + 1)?];
+        file.read_exact(&mut bytes)?;
+        Ok(Some((bytes, size)))
     }
 
     pub fn put(&self, bytes: &[u8]) -> Result<Hash> {

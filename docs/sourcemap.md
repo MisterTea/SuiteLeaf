@@ -203,7 +203,7 @@ SuiteLeaf enforces a strict test-driven quality standard (>90% unit test coverag
 - **`tests/capabilities/`**: Verification tests enforcing feature matrices in `packages/core/src/capabilities/`.
 - **`tests/compat/`**: Office compatibility regressions against reference file formats.
 - **`tests/electron/`**: Electron application integration tests.
-- **`tests/fixtures/`**: Reference test files (`.docx`, `.xlsx`, `.pptx`, `.sldoc`).
+- **`tests/fixtures/`**: Reference test files (`.docx`, `.xlsx`, `.pptx`, `.sldoc`, `.slslides`). The public informed-search lecture deck is the fixture for `node --import tsx scripts/slide-image-pack-benchmark.mts`.
 
 ---
 

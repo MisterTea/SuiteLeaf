@@ -444,7 +444,7 @@ describe("drive files", () => {
     const deck = createFile("slide", "Intro");
     const parts = splitPresentation(deck);
     route = ({ url }) => {
-      if (url.endsWith("/api/drive/items/s1/sections/bootstrap")) {
+      if (url.endsWith("/api/drive/items/s1/sections/bootstrap?manifestOnly=true")) {
         return Response.json({
           sectioned: true,
           versionId: "v9",

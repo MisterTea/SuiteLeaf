@@ -3,10 +3,11 @@ import {
   duplicateFile,
   mimeFor,
   nativeFilename,
+  packSlidePackageZip,
   serializeFile,
   type FileRecord,
 } from "@suiteleaf/core";
-import { storage, exportText } from "../storage";
+import { storage, exportText, exportBinary } from "../storage";
 import type { EditorActions } from "../ui";
 import { recordSaveStatus } from "../save-state";
 import { getSession } from "../node-client";
@@ -15,6 +16,7 @@ import { drawingFromAction, newFile } from "../drawing-home";
 import { formsEnabled } from "../flags";
 import { createInDrive } from "../drive/drive-files";
 import { message } from "../error-message";
+import { mediaBlobStore } from "../media-blob-store";
 import type { WorkspaceState } from "./workspace-state";
 
 export function useWorkspaceCommands(
@@ -42,6 +44,7 @@ export function useWorkspaceCommands(
           ...saved,
           file: current.current.file,
           drive: current.current.drive,
+          slideSource: current.current.slideSource,
         };
         setRecord(current.current);
         if (at === version.current) await save();
@@ -142,16 +145,27 @@ export function useWorkspaceCommands(
   }, [doAction]);
   const exportNative = async () => {
     await actions.current?.flush();
+    const record = current.current!;
+    const file = record.file.kind === "slide"
+      ? await mediaBlobStore.materialize(record.file, record.drive?.itemId ?? record.file.id)
+      : record.file;
+    if (file.kind === "slide") {
+      await exportBinary(nativeFilename(file), await packSlidePackageZip(file), "application/vnd.suiteleaf.slides+zip");
+      return;
+    }
     await exportText(
-      nativeFilename(current.current!.file),
-      serializeFile(current.current!.file),
-      mimeFor(current.current!.file.kind),
+      nativeFilename(file),
+      serializeFile(file),
+      mimeFor(file.kind),
     );
   };
   const makeCopy = async () => {
     await actions.current?.flush();
     await save();
-    const copy = duplicateFile(current.current!.file);
+    const record = current.current!;
+    const copy = duplicateFile(record.file.kind === "slide"
+      ? await mediaBlobStore.materialize(record.file, record.drive?.itemId ?? record.file.id)
+      : record.file);
     if (cluster) await createInDrive(copy, driveParentId.current, navigate);
     else navigate(`/file/${(await storage.save({ file: copy })).file.id}`);
   };

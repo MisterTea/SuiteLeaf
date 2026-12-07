@@ -5,6 +5,7 @@ import {
   ipcMain,
   Menu,
   protocol,
+  shell,
   type IpcMainInvokeEvent,
   type WebContents,
 } from "electron";
@@ -12,6 +13,7 @@ import {
   join,
   resolve,
   extname,
+  isAbsolute,
   sep,
   basename,
   dirname,
@@ -79,6 +81,7 @@ import { FileStore, atomicWrite, driveLink } from "./store";
 import { localDataDirectory, migrateLocalData } from "./local-data";
 import { DocumentsDirectory } from "./documents-directory";
 import { DocumentScan } from "./document-scan";
+import { registerSlidePackageIpc } from "./slide-package-ipc";
 import {
   buildMarpFile,
   dataUriFor,
@@ -284,7 +287,7 @@ async function openFile() {
     ".fodp",
     ".rtf",
   ]);
-  if (!officeExtensions.has(ext)) return store.openPath(path);
+  if (!officeExtensions.has(ext)) return store.openPath(path, true);
   const bytes = await readFile(path);
   const limit = isPowerPointExtension(ext.slice(1))
     ? PPTX_INPUT_LIMIT
@@ -821,15 +824,27 @@ else {
       return store.moveFile(id, documentsFolder(folder));
     });
     register("files:list", () => store.list());
+    register("files:reveal", async (id) => {
+      if (typeof id !== "string") throw new Error("Invalid file ID.");
+      const path = store.savedPath(id);
+      if (!path || !isAbsolute(path) || !(await stat(path).catch(() => null))?.isFile())
+        throw new Error("The saved file is missing or inaccessible.");
+      shell.showItemInFolder(path);
+    });
     register("files:set-trashed", (ids, trashed) => {
       if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string") || typeof trashed !== "boolean")
         throw new Error("Invalid Trash request.");
       return store.setTrashed(ids, trashed);
     });
+    register("files:lock-metadata", (id) => {
+      if (typeof id !== "string") throw new Error("Invalid file ID.");
+      return store.getLockMetadata(id);
+    });
     register("files:get", (id) => {
       if (typeof id !== "string") throw new Error("Invalid file ID.");
       return store.get(id);
     });
+    registerSlidePackageIpc(store, authorize);
     register("files:save", (r) => store.save(checked(r)));
     register("files:remove", (id) => {
       if (typeof id !== "string") throw new Error("Invalid file ID.");

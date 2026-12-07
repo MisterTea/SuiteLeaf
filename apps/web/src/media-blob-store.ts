@@ -1,12 +1,19 @@
 import {
   collectSlmediaHashes,
+  blake3Hex,
+  hydrateMediaRefs,
+  readZipCentralDirectory,
+  readZipEntry,
   slmediaHashFromUri,
   type ExternalMediaBlob,
   type ExternalMediaBlobs,
   type SlideFile,
+  type SlidePackageManifest,
+  type ZipCentralEntry,
 } from "@suiteleaf/core";
 import { library } from "./storage";
 import { api } from "./node-client";
+import { slideBlobRangeReader } from "./slide-blob-source";
 
 export type MediaApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
@@ -37,6 +44,25 @@ export class MediaBlobStore {
   private memory = new Map<string, ExternalMediaBlob>();
   private urls = new Map<string, string>();
   private inflight = new Map<string, Promise<ExternalMediaBlob | null>>();
+  private remoteDecks = new Map<string, { manifest: SlidePackageManifest; versionId?: string }>();
+  private packEntries = new Map<string, Map<string, ZipCentralEntry>>();
+  private localDecks = new Map<string, (hash: string) => Promise<ExternalMediaBlob | null>>();
+
+  registerRemoteDeck(itemId: string, manifest: SlidePackageManifest, versionId?: string) {
+    this.remoteDecks.set(itemId, { manifest, versionId });
+  }
+
+  hasRemoteDeck(itemId: string, versionId: string | undefined) {
+    const deck = this.remoteDecks.get(itemId);
+    return !!deck && deck.versionId === versionId;
+  }
+
+  registerLocalDeck(fileId: string, read: (hash: string) => Promise<ExternalMediaBlob | null>) {
+    this.localDecks.set(fileId, read);
+    return () => {
+      if (this.localDecks.get(fileId) === read) this.localDecks.delete(fileId);
+    };
+  }
 
   /** Synchronously store a blob in memory and asynchronously persist it to IndexedDB. */
   put(hash: string, mime: string, bytes: Uint8Array): Promise<void> {
@@ -92,16 +118,42 @@ export class MediaBlobStore {
           return entry;
         }
         if (!remote?.itemId) return null;
+        const local = this.localDecks.get(remote.itemId);
+        if (local) {
+          const entry = await local(hash);
+          if (entry) this.memory.set(hash, entry);
+          return entry;
+        }
         const fetcher = remote.apiFetch ?? api;
+        const deck = this.remoteDecks.get(remote.itemId);
+        const media = deck?.manifest.media[hash];
+        if (deck && media?.pack) {
+          const size = deck.manifest.imagePacks?.[media.pack];
+          if (!size) return null;
+          const readRange = slideBlobRangeReader(fetcher, remote.itemId, deck.versionId, media.pack, size, remote.signal);
+          let entries = this.packEntries.get(media.pack);
+          if (!entries) {
+            entries = await readZipCentralDirectory(size, readRange);
+            this.packEntries.set(media.pack, entries);
+          }
+          const member = entries.get(hash);
+          if (!member || member.compressionMethod !== 0 || member.uncompressedSize !== media.size) return null;
+          const bytes = await readZipEntry(member, readRange);
+          if (blake3Hex(bytes) !== hash) return null;
+          const entry = { mime: media.mime, bytes };
+          await this.put(hash, entry.mime, entry.bytes);
+          return entry;
+        }
+        const version = deck?.versionId;
         const res = await fetcher(
-          `/api/drive/items/${encodeURIComponent(remote.itemId)}/blobs/${encodeURIComponent(hash)}`,
+          `/api/drive/items/${encodeURIComponent(remote.itemId)}/blobs/${encodeURIComponent(hash)}${version ? `?version=${encodeURIComponent(version)}` : ""}`,
           remote.signal ? { signal: remote.signal } : undefined,
         );
         if (!res.ok) return null;
         const bytes = new Uint8Array(await res.arrayBuffer());
         const headerMime = res.headers.get("content-type")?.split(";")[0]?.trim();
         const mime =
-          headerMime && headerMime !== "application/octet-stream" ? headerMime : fallbackMime;
+          headerMime && headerMime !== "application/octet-stream" ? headerMime : media?.mime ?? fallbackMime;
         const entry: ExternalMediaBlob = { mime, bytes };
         this.memory.set(hash, entry);
         await library.putMediaBlob(hash, mime, bytes).catch(() => {});
@@ -132,6 +184,18 @@ export class MediaBlobStore {
       }),
     );
     return out;
+  }
+
+  async materialize<T>(value: T, itemId?: string): Promise<T> {
+    const hashes = collectSlmediaHashes(value);
+    if (!hashes.length) return value;
+    const media = await this.collectFor(value, itemId ? { itemId } : undefined);
+    if (media.size !== hashes.length) throw new Error("Some presentation media could not be loaded.");
+    const manifest = Object.fromEntries([...media].map(([hash, entry]) => [
+      hash, { mime: entry.mime, size: entry.bytes.byteLength },
+    ]));
+    const blobs = new Map([...media].map(([hash, entry]) => [hash, entry.bytes]));
+    return hydrateMediaRefs(value, manifest, blobs);
   }
 
   /** Synchronously return a cached `blob:` Object URL if already created. */
@@ -188,9 +252,11 @@ export class MediaBlobStore {
       signal?: AbortSignal;
       concurrency?: number;
       onProgress?: (completed: number, total: number) => void;
+      hashes?: readonly string[];
+      decodeImages?: boolean;
     } = {},
   ): Promise<PrefetchResult> {
-    const hashes = collectSlmediaHashes(file.content);
+    const hashes = options.hashes ?? collectSlmediaHashes(file.content);
     const total = hashes.length;
     if (total === 0) {
       options.onProgress?.(0, 0);
@@ -216,9 +282,18 @@ export class MediaBlobStore {
           (await library.getMediaBlobRecord(hash).catch(() => null)) !== null;
         const blob = await this.get(hash, remote);
         if (blob) {
-          this.peekObjectUrl(hash);
-          if (hadLocal) cached++;
-          else downloaded++;
+          const url = this.peekObjectUrl(hash);
+          try {
+            if (options.decodeImages && url && blob.mime.startsWith("image/")) {
+              const image = new Image();
+              image.src = url;
+              await image.decode();
+            }
+            if (hadLocal) cached++;
+            else downloaded++;
+          } catch {
+            failed++;
+          }
         } else {
           failed++;
         }
@@ -299,6 +374,9 @@ export class MediaBlobStore {
     this.urls.clear();
     this.memory.clear();
     this.inflight.clear();
+    this.remoteDecks.clear();
+    this.packEntries.clear();
+    this.localDecks.clear();
   }
 }
 

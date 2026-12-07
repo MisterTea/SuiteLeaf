@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, fs, path::Path};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::blobs::{BlobStore, Hash, Manifest};
+use crate::blobs::{BlobStore, Hash, version_objects};
 
 use super::schedule::backup_due;
 
@@ -50,16 +50,10 @@ pub fn export_backup(
     }
     let mut blobs = BTreeSet::new();
     for content in contents {
-        let missing = source.missing(content)?;
-        if !missing.is_empty() {
-            bail!("That backup is incomplete.");
-        }
-        blobs.insert(*content);
-        let encoded = source
-            .get(content)?
-            .context("That backup content cannot be read.")?;
-        let manifest = Manifest::decode(&encoded)?;
-        blobs.extend(manifest.chunks);
+        blobs.extend(
+            version_objects(*content, |hash| source.get(hash))?
+                .context("That backup is incomplete.")?,
+        );
     }
     let archive = BlobStore::open(&dest.join("blobs"))?;
     let result = (|| -> Result<BackupManifest> {
@@ -237,9 +231,10 @@ pub fn restore_contents(
         if !listed.contains(hex.as_str()) {
             bail!("That backup does not contain that content.");
         }
-        needed.insert(*content);
-        let encoded = source.get(content)?.context("backup content")?;
-        needed.extend(Manifest::decode(&encoded)?.chunks);
+        needed.extend(
+            version_objects(*content, |hash| source.get(hash))?
+                .context("That backup is incomplete.")?,
+        );
     }
     let plan = RestorePlan {
         blobs: needed.len(),

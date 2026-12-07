@@ -9,7 +9,9 @@ import {
   animationGroups,
   animationGroupContains,
   animationPreviewTimeline,
+  animationSteps,
   changeAnimationEntry,
+  moveAnimationToStep,
 } from "../apps/web/src/editors/slide-animation-editing";
 import { applySlideAnimation } from "../apps/web/src/editors/slide-fade-in";
 import { showAudienceHooks } from "../apps/web/src/editors/slide-show-audience";
@@ -120,6 +122,37 @@ it("moves and removes the whole object without changing independent objects", ()
     "caption",
   ]);
   expect(deck.slides[id].elements[0].animation).toBe("appear-on-click");
+});
+
+it("regroups the layers of an action and promotes the action left at the start", () => {
+  const { deck, id, slide } = fixture();
+  slide.elements.push({
+    ...slide.elements[3],
+    id: "end",
+    sourceShapeId: undefined,
+    animationOrder: 2,
+    animationTrigger: "click",
+  });
+  const moved = moveAnimationToStep(deck, id, "picture:entrance", { group: 2 })!;
+  const steps = animationSteps(moved.slides[id]);
+  expect(steps.map(({ actions }) => actions.map((action) => [action.id, action.trigger])))
+    .toEqual([[["caption", "click"]], [["end", "click"], ["picture", "with"]]]);
+  expect(steps[1].actions[1].members.map(({ id }) => id))
+    .toEqual(["fill", "picture", "outline"]);
+  const split = moveAnimationToStep(moved, id, "picture:entrance", { before: 1 })!;
+  expect(animationSteps(split.slides[id]).map(({ actions }) => actions.map(({ id }) => id)))
+    .toEqual([["picture"], ["caption"], ["end"]]);
+  const merged = moveAnimationToStep(split, id, "picture:entrance", { group: 3 })!;
+  expect(animationSteps(merged.slides[id]).map(({ actions }) => actions.map(({ id }) => id)))
+    .toEqual([["caption"], ["end", "picture"]]);
+});
+
+it("keeps a formerly first step separate when a new step is dropped before it", () => {
+  const { deck, id, slide } = fixture();
+  for (const el of slide.elements.slice(0, 3)) el.animationTrigger = "with";
+  const moved = moveAnimationToStep(deck, id, "caption:entrance", { before: 1 })!;
+  expect(animationSteps(moved.slides[id]).map(({ actions }) => actions.map(({ id }) => id)))
+    .toEqual([["caption"], ["picture"]]);
 });
 
 it("does not merge separate effects, paragraphs, or unrelated objects on the same click", () => {

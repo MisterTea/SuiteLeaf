@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { hasUnsyncedEdits, kindFromName, parseFileBytes, type FileRecord, type SuiteFile } from "@suiteleaf/core";
 import { driveWatchDecision } from "../drive-watch";
 import { storage } from "../storage";
-import { drive, getSession, type DriveItem } from "../node-client";
+import { drive, getSession, openDriveFile, type DriveItem } from "../node-client";
 import { requestLastEditRefresh } from "../drive/last-edit";
 import type { WorkspaceState } from "./workspace-state";
 import { observeItem } from "../drive/observe-item";
@@ -68,11 +68,12 @@ export function useRemoteVersionWatch(ws: WorkspaceState) {
           showConflict(item);
           return;
         }
-        const read = await drive.readBytes(itemId);
+        const slide = linked.file.kind === "slide";
+        const read = slide ? undefined : await drive.readBytes(itemId);
         if (stop || !alive.current || driveConflictRef.current) return;
         const linkedNow = current.current;
         if (!linkedNow?.drive || linkedNow.drive.itemId !== itemId) return;
-        const head = read.versionId || remote;
+        const head = read?.versionId || remote;
         const readSeen = notice(head, linkedNow.drive.versionId);
         if (readSeen === "wait" || readSeen === "idle") return;
         if (readSeen === "conflict") {
@@ -103,10 +104,12 @@ export function useRemoteVersionWatch(ws: WorkspaceState) {
             return;
           }
           if (!latest.headVersionId || latest.headVersionId !== head) return;
-          const parsed = await parseFileBytes(
-            read.bytes,
-            kindFromName(latest.name || openNow.drive.name),
-          );
+          const opened = slide ? await openDriveFile(latest) : undefined;
+          if (opened?.drive?.versionId && opened.drive.versionId !== head) return;
+          const parsed = opened?.file ?? (read && await parseFileBytes(
+            read.bytes, kindFromName(latest.name || openNow.drive.name),
+          ));
+          if (!parsed || stop || !alive.current || current.current !== openNow) return;
           const file = { ...parsed, id: openNow.file.id } as SuiteFile;
           const next: FileRecord = {
             ...openNow,

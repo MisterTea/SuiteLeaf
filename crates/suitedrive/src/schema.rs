@@ -3,7 +3,7 @@
 use suitedb::{ColumnType, TableDef};
 
 /// Bump when the drive tables change.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 pub fn tables() -> Vec<TableDef> {
     use ColumnType::*;
@@ -12,6 +12,9 @@ pub fn tables() -> Vec<TableDef> {
             .column("token", Text)
             .index("token"),
         TableDef::new("drive_setting", "id").column("value", Text),
+        TableDef::new("drive_image_pack_gc", "id")
+            .column("eligibleAt", Integer)
+            .index("eligibleAt"),
         TableDef::new("drive_open_presence", "id")
             .column("itemId", Text)
             .column("userId", Text)

@@ -243,6 +243,7 @@ pub(super) fn apply_slide_room_with_drive(
         if !changed {
             return Ok(Some(bytes.to_vec()));
         }
+        drive.normalize_slide_images(&mut manifest)?;
         manifest.updated_at = at.to_owned();
         return Ok(Some(
             serde_json::to_vec(&manifest).context("manifest json")?,

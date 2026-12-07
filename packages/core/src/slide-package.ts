@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import pako from "pako";
 import type { SlideFile } from "./file-schema";
 import type { EmbeddedFont, Slide } from "./slide-schema";
+import { buildSlideImagePacks, readSlideImagePack } from "./slide-image-packs";
 import {
   SLMEDIA_PREFIX,
   blake3Hex,
@@ -128,6 +129,7 @@ function externalizeMedia<T>(
   blobs: Map<string, Uint8Array>,
   externalBlobs?: ReadonlyMap<string, { mime: string; bytes: Uint8Array }>,
   retainedMedia?: Record<string, SlideMediaEntry>,
+  packImages = false,
 ): T {
   const visit = (item: unknown): unknown => {
     if (typeof item === "string") {
@@ -148,7 +150,8 @@ function externalizeMedia<T>(
         }
         return item;
       }
-      if (item.length < threshold || !item.startsWith("data:")) return item;
+      if (!item.startsWith("data:")) return item;
+      if (item.length < threshold && !(packImages && /^data:image\//i.test(item))) return item;
       const decoded = decodeDataUri(item);
       if (!decoded) return item;
       const hash = blake3Hex(decoded.bytes);
@@ -262,6 +265,7 @@ export interface SplitPresentationOptions {
    * this device. A save keeps those entries instead of dropping the videos.
    */
   retainedMedia?: Record<string, SlideMediaEntry>;
+  packImages?: boolean;
 }
 
 /**
@@ -306,6 +310,7 @@ export function splitPresentation(
     blobs,
     externalBlobs,
     retainedMedia,
+    options.packImages,
   ) as SlideGlobal;
 
   const slides: Record<string, Slide> = {};
@@ -322,6 +327,7 @@ export function splitPresentation(
       blobs,
       externalBlobs,
       retainedMedia,
+      options.packImages,
     ) as Slide;
     slides[slideId] = extSlide;
 
@@ -353,6 +359,10 @@ export function splitPresentation(
       ...(file.edits?.length ? { edits: file.edits } : {}),
       ...(file.versions?.length ? { versions: file.versions } : {}),
     };
+    if (options.packImages) {
+      // History snapshots use the same image hashes as the visible deck.
+      history = externalizeMedia(history, Number.POSITIVE_INFINITY, media, blobs, externalBlobs, retainedMedia, true);
+    }
     historyBytes = textEncoder.encode(JSON.stringify(history));
     const historyHash = blake3Hex(historyBytes);
     blobs.set(historyHash, historyBytes);
@@ -394,6 +404,50 @@ export function splitPresentation(
   };
 }
 
+export interface PrepareSlidePackageOptions extends SplitPresentationOptions {
+  previousManifest?: SlidePackageManifest | null;
+  readPack?: (hash: string) => Promise<Uint8Array | undefined>;
+}
+
+/** Plan the same logical sections and immutable image packs for both containers. */
+export async function prepareSlidePackage(file: SlideFile, options: PrepareSlidePackageOptions = {}) {
+  const previous = options.previousManifest;
+  const parts = splitPresentation(file, {
+    ...options,
+    retainedMedia: options.retainedMedia ?? previous?.media,
+    packImages: true,
+  });
+  const images = new Map<string, Uint8Array>();
+  const imagePacks: NonNullable<SlidePackageManifest["imagePacks"]> = {};
+  for (const [hash, entry] of Object.entries(parts.manifest.media)) {
+    if (!entry.mime.startsWith("image/")) continue;
+    const existing = previous?.media[hash]?.pack;
+    const size = existing && previous?.imagePacks?.[existing];
+    if (existing && size) {
+      entry.pack = existing;
+      imagePacks[existing] = size;
+    } else {
+      const bytes = parts.blobs.get(hash);
+      if (bytes) images.set(hash, bytes);
+    }
+  }
+  for (const pack of await buildSlideImagePacks(file.id, images)) {
+    imagePacks[pack.hash] = pack.bytes.byteLength;
+    parts.blobs.set(pack.hash, pack.bytes);
+    for (const hash of pack.images) parts.manifest.media[hash].pack = pack.hash;
+  }
+  if (Object.keys(imagePacks).length) {
+    parts.manifest.version = 3;
+    parts.manifest.imagePacks = imagePacks;
+    parts.manifestBytes = textEncoder.encode(JSON.stringify(parts.manifest));
+    parts.manifestHash = blake3Hex(parts.manifestBytes);
+  }
+  for (const hash of collectSlmediaHashes([parts.global, parts.history])) {
+    if (!parts.manifest.media[hash]) throw new Error("A required presentation asset is unavailable.");
+  }
+  return parts;
+}
+
 /** Reassembles a complete SlideFile from v2 sections. */
 export function assemblePresentation(
   parts: {
@@ -407,6 +461,9 @@ export function assemblePresentation(
 ): SlideFile {
   const hydrate = options.hydrateMedia ?? true;
   const blobs = parts.blobs ?? new Map<string, Uint8Array>();
+  const history = hydrate && parts.history
+    ? hydrateMediaRefs(parts.history, parts.manifest.media, blobs)
+    : parts.history;
 
   const { slides: embeddedSlides, ...rawGlobal } = parts.global;
   const global = hydrate
@@ -450,11 +507,11 @@ export function assemblePresentation(
     ...(parts.manifest.importInfo
       ? { importInfo: parts.manifest.importInfo as SlideFile["importInfo"] }
       : {}),
-    ...(parts.history?.edits?.length
-      ? { edits: parts.history.edits as SlideFile["edits"] }
+    ...(history?.edits?.length
+      ? { edits: history.edits as SlideFile["edits"] }
       : {}),
-    ...(parts.history?.versions?.length
-      ? { versions: parts.history.versions as SlideFile["versions"] }
+    ...(history?.versions?.length
+      ? { versions: history.versions as SlideFile["versions"] }
       : {}),
     content: {
       ...global,
@@ -471,12 +528,12 @@ export function assemblePresentation(
  */
 export async function packSlidePackageZip(
   fileOrParts: SlideFile | SlidePackageParts,
-  options?: SplitPresentationOptions,
+  options?: PrepareSlidePackageOptions,
 ): Promise<Uint8Array> {
   const parts =
     "manifest" in fileOrParts
       ? fileOrParts
-      : splitPresentation(fileOrParts, options);
+      : await prepareSlidePackage(fileOrParts, options);
 
   const zip = new JSZip();
   zip.file("manifest.json", parts.manifestBytes, { compression: "DEFLATE" });
@@ -490,11 +547,18 @@ export async function packSlidePackageZip(
   }
 
   for (const [hash, entry] of Object.entries(parts.manifest.media)) {
+    if (entry.pack) continue;
     const bytes = parts.blobs.get(hash);
-    if (!bytes) continue;
+    if (!bytes) throw new Error("A required presentation asset is unavailable.");
     const ext = entry.ext || extForMime(entry.mime);
     const compression = COMPRESSIBLE_MIMES.has(entry.mime) ? "DEFLATE" : "STORE";
     zip.file(`media/${hash}.${ext}`, bytes, { compression });
+  }
+
+  for (const hash of Object.keys(parts.manifest.imagePacks ?? {})) {
+    const bytes = parts.blobs.get(hash) ?? await options?.readPack?.(hash);
+    if (!bytes || blake3Hex(bytes) !== hash) throw new Error("A required image pack is missing or damaged.");
+    zip.file(`packs/${hash}.zip`, bytes, { compression: "STORE" });
   }
 
   if (parts.manifest.fonts) {
@@ -560,11 +624,20 @@ export async function unpackSlidePackageZip(
   }
 
   for (const [hash, entry] of Object.entries(manifest.media)) {
+    if (entry.pack) continue;
     const ext = entry.ext || extForMime(entry.mime);
     const file = zip.file(`media/${hash}.${ext}`) ?? zip.file(`media/${hash}`);
     if (file) {
       blobs.set(hash, await file.async("uint8array"));
     }
+  }
+  for (const hash of Object.keys(manifest.imagePacks ?? {})) {
+    const file = zip.file(`packs/${hash}.zip`);
+    const bytes = await file?.async("uint8array");
+    if (!bytes || blake3Hex(bytes) !== hash) throw new Error("A required image pack is missing or damaged.");
+    blobs.set(hash, bytes);
+    const imageHashes = Object.keys(manifest.media).filter((image) => manifest.media[image].pack === hash);
+    for (const [image, payload] of await readSlideImagePack(bytes, imageHashes)) blobs.set(image, payload);
   }
 
   if (manifest.fonts) {
@@ -650,7 +723,13 @@ export function diffSlidePackage(
     : [];
 
   for (const hash of Object.keys(next.manifest.media)) {
-    if (!previous?.media[hash]) {
+    if (!next.manifest.media[hash].pack && (!previous?.media[hash] || previous.media[hash].pack)) {
+      const bytes = next.blobs.get(hash);
+      if (bytes) changedBlobs.set(hash, bytes);
+    }
+  }
+  for (const hash of Object.keys(next.manifest.imagePacks ?? {})) {
+    if (!previous?.imagePacks?.[hash]) {
       const bytes = next.blobs.get(hash);
       if (bytes) changedBlobs.set(hash, bytes);
     }
@@ -770,6 +849,15 @@ export async function readZipEntry(
   entry: ZipCentralEntry,
   readRange: ZipRangeReader,
 ): Promise<Uint8Array> {
+  const read = await zipEntryRangeReader(entry, readRange);
+  const compressed = await read(0, entry.compressedSize);
+  if (entry.compressionMethod === 0) return compressed;
+  if (entry.compressionMethod === 8) return pako.inflateRaw(compressed);
+  throw new Error(`Unsupported ZIP compression method ${entry.compressionMethod} for "${entry.name}".`);
+}
+
+/** Range view of a ZIP member's stored bytes, including the bytes of an inner ZIP. */
+export async function zipEntryRangeReader(entry: ZipCentralEntry, readRange: ZipRangeReader): Promise<ZipRangeReader> {
   const localHeader = await readRange(entry.localHeaderOffset, 30);
   const view = new DataView(
     localHeader.buffer,
@@ -782,15 +870,11 @@ export async function readZipEntry(
   const nameLen = view.getUint16(26, true);
   const extraLen = view.getUint16(28, true);
   const dataOffset = entry.localHeaderOffset + 30 + nameLen + extraLen;
-  const compressed = await readRange(dataOffset, entry.compressedSize);
-
-  if (entry.compressionMethod === 0) {
-    return compressed;
-  }
-  if (entry.compressionMethod === 8) {
-    return pako.inflateRaw(compressed);
-  }
-  throw new Error(
-    `Unsupported ZIP compression method ${entry.compressionMethod} for "${entry.name}".`,
-  );
+  return async (offset, length) => {
+    if (offset < 0 || length < 0 || offset + length > entry.compressedSize)
+      throw new Error("ZIP member byte range exceeds the member.");
+    const bytes = await readRange(dataOffset + offset, length);
+    if (bytes.length !== length) throw new Error("ZIP member is truncated.");
+    return bytes;
+  };
 }

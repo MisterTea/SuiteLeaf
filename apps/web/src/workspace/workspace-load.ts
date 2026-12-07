@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { hasUnsyncedEdits, sealIfIdle, versionPauseMs } from "@suiteleaf/core";
+import { collectSlmediaHashes, hasUnsyncedEdits, sealIfIdle, versionPauseMs } from "@suiteleaf/core";
 import { storage } from "../storage";
 import { recordSaveStatus } from "../save-state";
 import { setAssistantAccessCheck, setAssistantFileRole } from "../ai/tool-permission";
@@ -8,6 +8,9 @@ import { openNotices } from "../same-file";
 import { rememberOpened } from "../library-trash";
 import { message } from "../error-message";
 import { takeAndroidFile } from "../android/opened-file";
+import { mediaBlobStore } from "../media-blob-store";
+import { readSlideBootstrap } from "../editors/slide-stream-loader";
+import { rememberSyncedManifest } from "./slide-delta-sync";
 import type { WorkspaceState } from "./workspace-state";
 
 export function useSelectTitle(ws: WorkspaceState) {
@@ -82,12 +85,26 @@ export function useWorkspaceLoad(
     const saveQueue = queue.current;
     const alreadyOpened = takeAndroidFile(id);
     const getFile = () => alreadyOpened ?? driveQueue.current.enqueue(() => storage.get(id!));
+    const getLockMetadata = async () => {
+      const readMetadata = window.suiteleaf?.getLockMetadata;
+      if (readMetadata) return driveQueue.current.enqueue(() => readMetadata(id!));
+      const file = await getFile();
+      return file && { kind: file.file.kind, driveLinked: !!file.drive };
+    };
     let release: (() => void) | undefined,
+      releaseMedia: (() => void) | undefined,
       cancel = false;
     const load = async () => {
       try {
-        const loaded = await getFile();
-        if (cancel) return;
+        const bridge = window.suiteleaf;
+        const openPackage = bridge?.openSlidePackage;
+        const loaded = await (openPackage && id
+          ? driveQueue.current.enqueue(() => openPackage(id))
+          : getFile());
+        if (cancel) {
+          if (loaded?.slideSource) await bridge?.closeSlidePackage?.(loaded.file.id, loaded.slideSource);
+          return;
+        }
         if (!loaded) throw new Error("This file could not be found.");
         let r = loaded;
         let role: DriveRole | "local" = "local";
@@ -102,6 +119,17 @@ export function useWorkspaceLoad(
             role = "viewer";
           }
         }
+        const link = r.drive;
+        if (link && getSession() && r.file.kind === "slide" && collectSlmediaHashes(r.file).length
+            && !mediaBlobStore.hasRemoteDeck(link.itemId, link.versionId)) {
+          const boot = await import("../node-client")
+            .then(({ api }) => readSlideBootstrap(link.itemId, api, undefined, link.versionId))
+            .catch(() => null);
+          if (boot && !cancel) {
+            mediaBlobStore.registerRemoteDeck(link.itemId, boot.manifest, boot.versionId);
+            rememberSyncedManifest(link.itemId, boot.manifest);
+          }
+        }
         if (cancel) return;
         const canChange =
           role === "local" || role === "editor" || role === "owner";
@@ -110,6 +138,16 @@ export function useWorkspaceLoad(
           canChange || (role === "responder" && r.file.kind === "form");
         setDriveRole(role);
         setAssistantFileRole(role, r.file.id);
+        if (r.file.kind === "slide" && !r.drive && r.slideSource && bridge?.readSlideMedia) {
+          const fileId = r.file.id;
+          const source = r.slideSource;
+          const read = bridge.readSlideMedia;
+          const unregister = mediaBlobStore.registerLocalDeck(fileId, (hash) => read(fileId, hash, source));
+          releaseMedia = () => {
+            unregister();
+            void saveQueue.enqueue(() => bridge.closeSlidePackage?.(fileId, source) ?? Promise.resolve()).catch(() => {});
+          };
+        }
         let sealed: string | null = null;
         if (canEditRef.current) {
           const opened = sealIfIdle(r.file, Date.now(), versionPauseMs(localStorage));
@@ -157,20 +195,20 @@ export function useWorkspaceLoad(
     // reports the file as open in another tab. `signal` cannot be combined
     // with ifAvailable, so a cancelled attempt just returns the lock.
     const acquire = async () => {
-      // SuiteDrive editors share the server's Yjs room, including tabs signed
-      // in as the same person. Local files still need an exclusive cache lock.
-      const cached = await getFile();
-      if (cancel) return;
-      if (
-        cached?.drive &&
-        getSession() &&
-        ["doc", "sheet", "slide"].includes(cached.file.kind)
-      ) {
-        setLocked(false);
+      if (!navigator.locks) {
         await load();
         return;
       }
-      if (!navigator.locks) {
+      // SuiteDrive editors share the server's Yjs room, including tabs signed
+      // in as the same person. Local files still need an exclusive cache lock.
+      const metadata = getSession() ? await getLockMetadata() : undefined;
+      if (cancel) return;
+      if (
+        metadata?.driveLinked &&
+        getSession() &&
+        ["doc", "sheet", "slide"].includes(metadata.kind)
+      ) {
+        setLocked(false);
         await load();
         return;
       }
@@ -217,6 +255,7 @@ export function useWorkspaceLoad(
       // Queued before the next editor of this file can read the cached record.
       // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount reads the latest timers and versions on purpose
       if (unsaved || driveTimer.current) void syncDrive();
+      releaseMedia?.();
       release?.();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and setters come from useWorkspaceState, so they are stable

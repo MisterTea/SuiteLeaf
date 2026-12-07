@@ -150,7 +150,7 @@ export function WorkspaceEditor({
             key={`${id}:${editorEpoch}`}
             file={f as SlideFile}
             fileId={id}
-            driveItemId={record.drive?.itemId}
+            driveItemId={record.drive?.itemId ?? (record.slideSource ? f.id : undefined)}
             slideId={slideId}
             onSlideUrl={showSlide}
             readOnly={!canEdit}

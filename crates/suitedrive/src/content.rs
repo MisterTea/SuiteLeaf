@@ -352,10 +352,18 @@ impl Drive {
     /// Write file bytes without an If-Match check. Used when a collaboration
     /// room compacts, after the last writer has gone idle.
     pub fn write_head(&self, author_id: &str, id: &str, bytes: &[u8]) -> DriveResult<Item> {
+        let _packs = self.db.exclusive(crate::image_pack_gc::IMAGE_PACK_LOCK)?;
         let _lock = self.db.exclusive(&format!("file:{id}"))?;
         let row = self.item_row(id)?;
         if text(&row, "kind").as_deref() != Some("file") {
             return Err(DriveError::BadRequest("Folders have no content.".into()));
+        }
+        if let Some(manifest) = crate::sections::SlideSectionManifest::try_parse(bytes) {
+            for hash in manifest.referenced_hashes()? {
+                if !self.blobs.has(&hash) {
+                    return Err(DriveError::Unavailable);
+                }
+            }
         }
         let hash = self.blobs.put_content(bytes).context("store content")?;
         if let Some(head) = text(&row, "headVersionId")

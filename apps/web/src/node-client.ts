@@ -596,7 +596,9 @@ export async function openDriveFile(
     const sectioned = await openSectionedSlideFile(item.id, api, signal);
     if (sectioned) {
       const { rememberSyncedManifest } = await import("./workspace/slide-delta-sync");
+      const { mediaBlobStore } = await import("./media-blob-store");
       rememberSyncedManifest(item.id, sectioned.manifest);
+      mediaBlobStore.registerRemoteDeck(item.id, sectioned.manifest, sectioned.versionId ?? item.headVersionId ?? undefined);
       return {
         file: sectioned.file,
         drive: {

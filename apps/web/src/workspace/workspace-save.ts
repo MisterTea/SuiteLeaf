@@ -9,6 +9,7 @@ import { syncSectionedDelta } from "./slide-delta-sync";
 import { requestLastEditRefresh } from "../drive/last-edit";
 import { noteLocalSnapshot } from "../editors/local-versions";
 import { message } from "../error-message";
+import { mediaBlobStore } from "../media-blob-store";
 import type { WorkspaceState } from "./workspace-state";
 
 export function useAgreedContent(ws: WorkspaceState) {
@@ -158,17 +159,22 @@ export function useWorkspaceSave(ws: WorkspaceState) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and setters come from useWorkspaceState, so they are stable
   }, []);
-  const save = useCallback(async () => {
+  const save = useCallback(async ({ onlyIfChanged = false } = {}) => {
     if (!canSaveRef.current) return;
     clearTimeout(timer.current);
     try {
-      await actions.current?.flush();
+      await actions.current?.flush(onlyIfChanged ? { pendingOnly: true } : undefined);
+      if (onlyIfChanged && version.current > savedVersion.current) {
+        // An autosave may already be writing the latest edit.
+        await queue.current.flush().catch(() => {});
+      }
     } catch (e) {
       setError(message(e));
       throw e;
     }
     clearTimeout(timer.current);
     if (!current.current) return;
+    if (onlyIfChanged && version.current <= savedVersion.current) return;
     const at = version.current;
     const snapshot = cloneJson(current.current.file);
     setStatus("Saving…");
@@ -186,6 +192,7 @@ export function useWorkspaceSave(ws: WorkspaceState) {
           ...saved,
           file: current.current!.file,
           drive: current.current!.drive,
+          slideSource: current.current!.slideSource,
           ...after,
         };
         if (!after.starred) delete current.current.starred;
@@ -219,7 +226,9 @@ export function useWorkspaceSave(ws: WorkspaceState) {
           driveTimer.current = setTimeout(() => void syncDrive(), 1500);
         }
       } else if (alive.current && !current.current.drive) {
-        void noteLocalSnapshot(snapshot, explicit).catch(() => {});
+        void (snapshot.kind === "slide"
+          ? mediaBlobStore.materialize(snapshot, snapshot.id).then((file) => noteLocalSnapshot(file, explicit))
+          : noteLocalSnapshot(snapshot, explicit)).catch(() => {});
       }
       if (version.current === at) {
         setStatus(

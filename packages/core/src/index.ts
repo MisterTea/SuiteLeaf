@@ -1,6 +1,7 @@
 import type { SuiteFile } from "./file-schema";
 import { packSharedMedia, unpackSharedMedia } from "./shared-media";
 import type { SourceRange } from "./sheet-schema";
+import type { ExternalMediaBlob } from "./pptx-media";
 import { z } from "zod";
 
 export { packSharedMedia, unpackSharedMedia };
@@ -284,16 +285,20 @@ export {
   hydrateMediaRefs,
   isSlidePackageBytes,
   packSlidePackageZip,
+  prepareSlidePackage,
   parseSlidePackageZip,
   readZipCentralDirectory,
   readZipEntry,
+  zipEntryRangeReader,
   splitPresentation,
   unpackSlidePackageZip,
   type SlidePackageParts,
+  type PrepareSlidePackageOptions,
   type SplitPresentationOptions,
   type ZipCentralEntry,
   type ZipRangeReader,
 } from "./slide-package";
+export { SLIDE_IMAGE_PACK_LIMIT, readSlideImagePack } from "./slide-image-packs";
 export type { ExternalMediaBlob, ExternalMediaBlobs } from "./pptx-media";
 export { parsePowerPoint } from "./pptx";
 export { lineFrame, slidePointScale } from "./pptx-geometry";
@@ -321,6 +326,8 @@ export interface FileRecord {
   file: SuiteFile;
   path?: string;
   fingerprint?: string;
+  /** Handle for a local presentation's pinned package, valid for this editor session. */
+  slideSource?: string;
   recovery?: boolean;
   drive?: DriveLink;
   /** Saved on the library entry so starring and Trash never rewrite the native file. */
@@ -408,6 +415,13 @@ export interface DocumentScanStatus {
 export interface DesktopBridge {
   /** Which host runtime provides this bridge. Missing means Electron desktop. */
   platform?: "desktop" | "android";
+  /** Read the catalog fields used to choose an editor lock. */
+  getLockMetadata?(id: string): Promise<{ kind: SuiteFile["kind"]; driveLinked: boolean } | undefined>;
+  openSlidePackage?(id: string): Promise<FileRecord | undefined>;
+  readSlideMedia?(id: string, hash: string, source: string): Promise<ExternalMediaBlob | null>;
+  closeSlidePackage?(id: string, source: string): Promise<void>;
+  /** Reveal a saved library file in the operating system's file manager. */
+  fileReveal?: { label: string; reveal(id: string): Promise<void> };
   /** Google Drive companion sync controls (Android single-node mode). */
   googleDrive?: GoogleDriveBridge;
   /** In-app Android APK updater. */

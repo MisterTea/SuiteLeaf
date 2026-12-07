@@ -315,6 +315,7 @@ impl Drive {
     /// and subfolders if it is a folder — plus all versions, grants, and any blobs
     /// no other version still uses.
     pub fn delete_forever(&self, who: &Principal, id: &str) -> DriveResult<()> {
+        let _packs = self.db.exclusive(crate::image_pack_gc::IMAGE_PACK_LOCK)?;
         let row = self.item_row(id)?;
         if text(&row, "ownerId").as_deref() != Some(who.id.as_str()) {
             return Err(DriveError::Forbidden);
@@ -399,6 +400,20 @@ impl Drive {
             )?);
         }
 
+        let mut packs = Vec::new();
+        for hash in &hashes {
+            if let Ok(root) = hash.parse::<Hash>()
+                && let Ok(Some(manifest)) = self.section_manifest_for_content(&root)
+            {
+                packs.extend(
+                    manifest
+                        .image_packs
+                        .keys()
+                        .filter_map(|hash| hash.parse::<Hash>().ok()),
+                );
+            }
+        }
+        self.queue_image_packs(&packs)?;
         self.db.transact(|tx| {
             for target_id in &all_ids {
                 tx.delete("drive_upload", target_id)?;
@@ -451,6 +466,9 @@ impl Drive {
                 && let Ok(manifest) = Manifest::decode(&bytes)
             {
                 live_chunks.extend(manifest.chunks);
+            }
+            if let Ok(Some(manifest)) = self.section_manifest_for_content(&parsed) {
+                live_chunks.extend(manifest.referenced_hashes()?);
             }
         }
         for hash in hashes {

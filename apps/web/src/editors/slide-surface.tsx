@@ -122,7 +122,7 @@ export const SlideStill = memo(function SlideStill({
   }, [width, height]);
 
   useEffect(() => {
-    if (near || !drawn) return;
+    if (near) return;
     const box = holder.current;
     if (!box || typeof IntersectionObserver === "undefined") return setNear(true);
     const observer = new IntersectionObserver(
@@ -133,7 +133,7 @@ export const SlideStill = memo(function SlideStill({
     );
     observer.observe(box);
     return () => observer.disconnect();
-  }, [near, drawn]);
+  }, [near]);
 
   return (
     <div
@@ -161,7 +161,7 @@ export const SlideStill = memo(function SlideStill({
         {drawn && near ? (
           <MarpBackdrop pages={pages} index={index} live={null} plain fragmentStep={fragmentStep} onPainted={setPainted} />
         ) : null}
-        <SlideFace deck={deck} slide={slide} index={index} hooks={hooks} still={!interactive} />
+        <SlideFace deck={deck} slide={slide} index={index} hooks={hooks} still={!interactive} loadMedia={near} />
         {children}
       </div>
     </div>

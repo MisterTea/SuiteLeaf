@@ -44,7 +44,7 @@ export function SlideEditorPanels({
   > & {
     animationKey?: string | null;
     onAnimationSelect?: (key: string) => void;
-    onAnimationPreview?: (key?: string) => void;
+    onAnimationPreview?: (target?: number) => void;
     state: SlidesEditorState;
     file: SlideFile;
     activeSlide: Slide;
@@ -71,6 +71,7 @@ export function SlideEditorPanels({
       ) : null}
       {panel === "animation" ? (
         <AnimationPane
+          key={activeSlideId}
           deck={deck}
           selectedElementId={selectedElementId}
           selectedKey={animationKey}

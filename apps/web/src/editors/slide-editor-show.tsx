@@ -1,6 +1,7 @@
 import { marpAudienceDocument, marpFragmentStep, showBuildIds, showBuildSteps } from "./slide-marp-fragments";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { filename, type Slide, type SlideFile } from "@suiteleaf/core";
+import { collectSlmediaHashes, filename, type Slide, type SlideFile } from "@suiteleaf/core";
+import { mediaBlobStore } from "../media-blob-store";
 import { showAudienceHooks } from "./slide-show-audience";
 import { useSlideCast } from "./use-slide-cast";
 import type { MarpPages } from "./slide-marp-render";
@@ -110,7 +111,10 @@ export function useShowControls(
   }, [startNotice]);
 
   const beginShow = useCallback((fromIndex: number, withNotes?: boolean, fullscreen = true) => {
-    if (videoSlmediaHashes(deckRef.current).length === 0) {
+    marpDraft.current?.flush();
+    const videos = new Set(videoSlmediaHashes(deckRef.current));
+    const images = collectSlmediaHashes(deckRef.current).filter((hash) => !videos.has(hash));
+    if (!videos.size && !images.length) {
       startShow(fromIndex, withNotes, fullscreen);
       return;
     }
@@ -131,7 +135,29 @@ export function useShowControls(
     };
     const run = async () => {
       let failed: string[] = [];
+      let loadingImages = images.length > 0;
+      const cancel = () => {
+        controller.abort();
+        setVideoGate(null);
+        leaveFullscreen();
+      };
+      const retry = () => beginShow(fromIndex, withNotes, fullscreen);
       try {
+        if (loadingImages) {
+          const result = await mediaBlobStore.prefetchDeck({ content: deckRef.current }, {
+            itemId: driveItemId,
+            signal: controller.signal,
+            hashes: images,
+            decodeImages: true,
+            onProgress: (completed, total) => {
+              if (controller.signal.aborted) return;
+              setVideoGate({ images: true, completed, total, loadedBytes: 0, error: null, onCancel: cancel, onRetry: retry });
+            },
+          });
+          if (controller.signal.aborted) return;
+          if (result.failed) throw new Error("Some slideshow images could not be loaded.");
+          loadingImages = false;
+        }
         const result = await downloadDeckVideos(deckRef.current, {
           itemId: driveItemId,
           signal: controller.signal,
@@ -178,14 +204,15 @@ export function useShowControls(
         completed: 0,
         total: Math.max(failed.length, 1),
         loadedBytes: 0,
-        error: "Some videos could not be downloaded.",
+        images: loadingImages,
+        error: loadingImages ? "Some slideshow images could not be loaded." : "Some videos could not be downloaded.",
         onCancel: () => {
           controller.abort();
           setVideoGate(null);
           leaveFullscreen();
         },
         onRetry: () => beginShow(fromIndex, withNotes, fullscreen),
-        onPresentAnyway: () => {
+        onPresentAnyway: loadingImages ? undefined : () => {
           setVideoGate(null);
           startShow(fromIndex, withNotes, fullscreen);
         },
@@ -194,7 +221,7 @@ export function useShowControls(
     void run();
   // deckRef is stable for the life of the editor.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driveItemId, startShow]);
+  }, [driveItemId, marpDraft, startShow]);
 
   const casting = useSlideCast(state, marpPages, beginShow);
 

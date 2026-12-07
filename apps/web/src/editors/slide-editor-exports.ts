@@ -1,8 +1,7 @@
-import { useCallback, useContext, useRef, type RefObject } from "react";
-import { collectSlmediaHashes, filename, hydrateMediaRefs, serializeFile, type SlideFile, type SlideMediaEntry } from "@suiteleaf/core";
+import { useCallback, useRef, type RefObject } from "react";
+import { filename, serializeFile, type SlideFile } from "@suiteleaf/core";
 import { exportBinary, exportText, printDocument } from "../storage";
 import { mediaBlobStore } from "../media-blob-store";
-import { SlideDriveItemContext } from "./slide-media";
 import { useSlidePrint } from "./slide-print";
 import { slidePlainText } from "./slide-plain-text";
 import { deckToHtml } from "./slide-html";
@@ -13,18 +12,17 @@ import type { SlidesEditorState } from "./slide-editor-state";
 /** Printing, and saving the deck as text, HTML, markdown, PowerPoint, or pictures. */
 export function useSlideExports(
   state: SlidesEditorState,
-  { file, marpDraft }: { file: SlideFile; marpDraft: RefObject<MarpDraft | null> },
+  { file, marpDraft, driveItemId }: { file: SlideFile; marpDraft: RefObject<MarpDraft | null>; driveItemId?: string },
 ) {
   const { deckRef } = state;
-  const driveItemId = useContext(SlideDriveItemContext);
 
   // Export handlers
   const { printing, print: printDeck } = useSlidePrint(file.title, printDocument);
-  const printSlides = useCallback(() => {
+  const printSlides = useCallback(async () => {
     marpDraft.current?.flush();
+    await mediaBlobStore.materialize(deckRef.current, driveItemId);
     return printDeck();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor state's refs and setters are stable
-  }, [printDeck]);
+  }, [deckRef, driveItemId, marpDraft, printDeck]);
 
   const exportTxt = async () => {
     const current = deckRef.current;
@@ -32,11 +30,12 @@ export function useSlideExports(
   };
 
   const exportHtml = async () => {
-    await exportText(filename(file.title, "html"), deckToHtml(deckRef.current, file.title));
+    const current = await mediaBlobStore.materialize(deckRef.current, driveItemId);
+    await exportText(filename(file.title, "html"), deckToHtml(current, file.title));
   };
 
   const exportMarp = async () => {
-    const current = deckRef.current;
+    const current = await mediaBlobStore.materialize(deckRef.current, driveItemId);
     await exportText(
       filename(file.title, "md"),
       current.marp && current.marpSource !== undefined ? current.marpSource : deckToMarp(current),
@@ -45,22 +44,7 @@ export function useSlideExports(
 
   const exportPptx = async () => {
     const { exportPptx: writePptx } = await import("@suiteleaf/core/pptx-export");
-    let content = deckRef.current;
-    if (collectSlmediaHashes(content).length > 0) {
-      const externalBlobs = await mediaBlobStore.collectFor(
-        content,
-        driveItemId ? { itemId: driveItemId } : undefined,
-      );
-      if (externalBlobs.size > 0) {
-        const media: Record<string, SlideMediaEntry> = {};
-        const blobs = new Map<string, Uint8Array>();
-        for (const [hash, blob] of externalBlobs) {
-          blobs.set(hash, blob.bytes);
-          media[hash] = { mime: blob.mime, size: blob.bytes.byteLength };
-        }
-        content = hydrateMediaRefs(content, media, blobs);
-      }
-    }
+    const content = await mediaBlobStore.materialize(deckRef.current, driveItemId);
     await exportBinary(
       filename(file.title, "pptx"),
       await writePptx({ ...file, title: file.title, content }),
@@ -72,9 +56,8 @@ export function useSlideExports(
     const save = window.suiteleaf?.exportSlidesPng;
     if (!save)
       throw new Error("PNG export is available in the SuiteLeaf desktop app.");
-    await save(
-      serializeFile({ ...file, title: file.title, content: deckRef.current }),
-    );
+    const content = await mediaBlobStore.materialize(deckRef.current, driveItemId);
+    await save(serializeFile({ ...file, title: file.title, content }));
   };
 
   const exportTxtRef = useRef(exportTxt);

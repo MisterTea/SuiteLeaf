@@ -5,6 +5,72 @@ import { createFile, parseFileBytes, serializeFile, serializeFileBytes } from ".
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
+test("opens a packed presentation with lazy image URLs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "suiteleaf-electron-packed-slides-"));
+  const docs = join(dir, "SuiteLeaf");
+  const deck = createFile("slide", "Packed presentation");
+  if (deck.kind !== "slide") throw new Error("Expected a slide deck.");
+  deck.content.slides[deck.content.slideOrder[0]].elements.push({
+    id: "packed-image", type: "image", x: 40, y: 40, width: 100, height: 100,
+    alt: "Packed asset",
+    src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jkyoAAAAASUVORK5CYII=",
+  });
+  await mkdir(docs);
+  await writeFile(join(docs, "packed.slslides"), await serializeFileBytes(deck));
+  const app = await electron.launch({
+    executablePath: process.env.SUITELEAF_PACKAGED_EXECUTABLE,
+    args: process.env.SUITELEAF_PACKAGED_EXECUTABLE
+      ? []
+      : [resolve("apps/desktop/out/main/index.js")],
+    env: { ...process.env, SUITELEAF_TEST_DATA: dir },
+  });
+  try {
+    const page = await app.firstWindow();
+    const entry = page.getByRole("link", { name: "Packed presentation" });
+    await entry.click();
+    await expect(page.getByAltText("Packed asset").last()).toHaveAttribute("src", /^blob:/);
+    await page.getByRole("button", { name: "Back to files" }).click();
+    await expect(entry).toBeVisible();
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("leaves an unchanged native document without rewriting it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "suiteleaf-electron-unchanged-"));
+  const docs = join(dir, "SuiteLeaf");
+  const path = join(docs, "notes.sldoc");
+  const original = serializeFile(createFile("doc", "Unchanged notes"));
+  await mkdir(docs);
+  await writeFile(path, original);
+  const app = await electron.launch({
+    executablePath: process.env.SUITELEAF_PACKAGED_EXECUTABLE,
+    args: process.env.SUITELEAF_PACKAGED_EXECUTABLE
+      ? []
+      : [resolve("apps/desktop/out/main/index.js")],
+    env: { ...process.env, SUITELEAF_TEST_DATA: dir },
+  });
+  try {
+    const page = await app.firstWindow();
+    const notes = page.getByRole("link", { name: "Unchanged notes" });
+    await notes.click();
+    await expect(page.getByRole("textbox", { name: "Document content" })).toBeVisible();
+    await page.getByRole("button", { name: "Back to files" }).click();
+    await expect(notes).toBeVisible();
+    expect(await readFile(path, "utf8")).toBe(original);
+
+    await notes.click();
+    await page.getByRole("textbox", { name: "Document content" }).fill("Keep this edit");
+    await page.getByRole("button", { name: "Back to files" }).click();
+    await expect(notes).toBeVisible();
+    expect(JSON.stringify((await readNativeFile(path)).content)).toContain("Keep this edit");
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("switches document directories and finishes scanning after Back", async () => {
   const dir = await mkdtemp(join(tmpdir(), "suiteleaf-electron-switch-folder-"));
   const library = join(dir, "library");
@@ -224,7 +290,20 @@ test("folders on the home screen are the documents folder's folders, both ways",
 
     await page.getByRole("button", { name: "Move Plan to a folder" }).click();
     const move = page.getByRole("dialog", { name: "Move" });
-    await move.getByRole("button", { name: "Garden" }).click();
+    const garden = move.getByRole("button", { name: "Garden" });
+    const recipes = move.getByRole("button", { name: "Recipes" });
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(garden).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(garden).toHaveCSS("background-color", "rgb(31, 33, 37)");
+    await expect(garden).toHaveCSS("color", "rgb(232, 234, 237)");
+    await garden.hover();
+    await expect(garden).toHaveCSS("background-color", "rgb(45, 49, 55)");
+    await garden.click();
+    await recipes.hover();
+    await expect(garden).toHaveAttribute("aria-pressed", "true");
+    await expect(garden).toHaveCSS("background-color", "rgb(0, 74, 119)");
+    await expect(garden).toHaveCSS("color", "rgb(194, 231, 255)");
     await move.getByRole("button", { name: "Move here" }).click();
     await expect(fileLink("Plan")).toHaveCount(0);
     expect(await there(join(docs, "Garden", "Plan.sldoc"))).toBe(true);

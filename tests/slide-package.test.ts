@@ -9,11 +9,13 @@ import {
   packSlidePackageZip,
   parseFile,
   parseFileBytes,
+  prepareSlidePackage,
   readZipCentralDirectory,
   readZipEntry,
   serializeFile,
   serializeFileBytes,
   splitPresentation,
+  SLIDE_IMAGE_PACK_LIMIT,
   unpackSlidePackageZip,
   type SlideFile,
 } from "@suiteleaf/core";
@@ -154,7 +156,8 @@ describe("slslides v2 sectioned package", () => {
 
     const manifestRaw = await readZipEntry(dir.get("manifest.json")!, readRange);
     const manifest = JSON.parse(new TextDecoder().decode(manifestRaw));
-    expect(manifest.version).toBe(2);
+    expect(manifest.version).toBe(3);
+    expect(Object.keys(manifest.imagePacks)).toHaveLength(1);
 
     const globalRaw = await readZipEntry(dir.get("global.json")!, readRange);
     const global = JSON.parse(new TextDecoder().decode(globalRaw));
@@ -186,6 +189,58 @@ describe("slslides v2 sectioned package", () => {
       ([, m]) => m.mime === "image/png",
     )![0];
     expect(delta.changedBlobs.has(pngHash)).toBe(false);
+  });
+
+  it("records the originating document in every pack and reuses packs after an edit and reopen", async () => {
+    const deck = makeDeckWithMedia();
+    const large = Buffer.alloc(SLIDE_IMAGE_PACK_LIMIT + 1, 73);
+    deck.content.slides[deck.content.slideOrder[0]].elements.push({
+      id: "large-picture", type: "image", x: 5, y: 5, width: 10, height: 10,
+      src: `data:image/png;base64,${large.toString("base64")}`,
+    });
+    const parts = await prepareSlidePackage(deck);
+    expect(parts.manifest.version).toBe(3);
+    const sizes = Object.values(parts.manifest.imagePacks ?? {});
+    expect(sizes).toHaveLength(2);
+    expect(sizes.filter((bytes) => bytes > SLIDE_IMAGE_PACK_LIMIT)).toHaveLength(1);
+    const oversized = Object.values(parts.manifest.media).find((entry) => entry.size === large.length)!;
+    expect(Object.values(parts.manifest.media).filter((entry) => entry.pack === oversized.pack)).toEqual([oversized]);
+
+    const bytes = await packSlidePackageZip(parts);
+    const opened = await unpackSlidePackageZip(bytes);
+    for (const [hash, size] of Object.entries(opened.manifest.imagePacks ?? {})) {
+      const pack = opened.blobs.get(hash)!;
+      expect(pack.byteLength).toBe(size);
+      const readRange = async (offset: number, length: number) => pack.subarray(offset, offset + length);
+      const dir = await readZipCentralDirectory(pack.byteLength, readRange);
+      const provenance = await readZipEntry(dir.get("manifest.json")!, readRange);
+      expect(JSON.parse(new TextDecoder().decode(provenance))).toEqual({
+        format: "suiteleaf-image-pack",
+        version: 1,
+        documentId: deck.id,
+      });
+    }
+    expect(assemblePresentation(opened).content).toEqual(deck.content);
+    const lazy = assemblePresentation(opened, { hydrateMedia: false });
+    const edit = await prepareSlidePackage({ ...lazy, title: "Edited" }, { previousManifest: opened.manifest });
+    expect(edit.manifest.imagePacks).toEqual(opened.manifest.imagePacks);
+    const changes = diffSlidePackage(opened.manifest, edit).changedBlobs;
+    expect(Object.keys(opened.manifest.imagePacks ?? {}).some((hash) => changes.has(hash))).toBe(false);
+  });
+
+  it("counts the pack manifest toward the image pack size limit", async () => {
+    const deck = makeDeckWithMedia();
+    // With two 64-byte hash filenames and a 22-byte end record, these images
+    // would exactly fill a pack without manifest.json.
+    const secondImage = Buffer.alloc(SLIDE_IMAGE_PACK_LIMIT - 22 - 2 * (30 + 46 + 2 * 64) - 4800, 73);
+    deck.content.slides[deck.content.slideOrder[0]].elements.push({
+      id: "second-picture", type: "image", x: 5, y: 5, width: 10, height: 10,
+      src: `data:image/png;base64,${secondImage.toString("base64")}`,
+    });
+    const parts = await prepareSlidePackage(deck);
+    const sizes = Object.values(parts.manifest.imagePacks ?? {});
+    expect(sizes).toHaveLength(2);
+    expect(sizes.every((size) => size <= SLIDE_IMAGE_PACK_LIMIT)).toBe(true);
   });
 
   it("validates slmedia:// URIs in parseFile", async () => {

@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { Marp } from "@marp-team/marp-core";
-import type { Presentation } from "@suiteleaf/core";
+import { isSlmediaUri, type Presentation } from "@suiteleaf/core";
+import { mediaBlobStore } from "../media-blob-store";
 import { extractMarpCharts } from "./slide-marp-charts";
 import { MARP_COMPILED_HTML } from "./slide-marp-bundle";
 import { marpEngine, SOURCE_LINES } from "./slide-marp-engine";
@@ -35,6 +36,7 @@ function assetText(uri: string, mime: string): string | null {
 /** One object URL per asset while any render holds it, so a redraw names the same pictures. */
 const assetUrls = new Map<string, { url: string; holders: number }>();
 export function holdAssetUrl(uri: string): string {
+  if (isSlmediaUri(uri)) return mediaBlobStore.peekObjectUrl(uri) ?? uri;
   const held = assetUrls.get(uri);
   if (held) {
     held.holders++;

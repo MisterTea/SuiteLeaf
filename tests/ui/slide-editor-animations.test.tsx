@@ -85,7 +85,7 @@ describe("Animations mode", () => {
       },
     });
     click("Animations");
-    click("2. Two (paragraph 2)", pane());
+    click("Two (paragraph 2)", pane());
     fireEvent.change(screen.getByLabelText("Animation start"), {
       target: { value: "after" },
     });
@@ -118,7 +118,7 @@ describe("Animations mode", () => {
     );
     click("Stop preview", ribbon());
     expect(cancel).toHaveBeenCalled();
-    click("Preview One", pane());
+    click("Preview step 1", pane());
     click("Play All", pane());
     editor.unmount();
     expect(cancel).toHaveBeenCalledTimes(3);
@@ -131,7 +131,7 @@ describe("Animations mode", () => {
       slides: { a: [words("one", "One", { animation: "fade-on-click" })] },
     });
     click("Animations");
-    click("1. One", pane());
+    click("One", pane());
     expect(
       within(ribbon()).getByRole("button", { name: "Fade" }),
     ).toBeDisabled();
@@ -170,7 +170,7 @@ it("offers one animation row and one set of controls for an imported picture and
     },
   });
   click("Animations");
-  expect(within(pane()).getAllByRole("listitem")).toHaveLength(2);
+  expect(pane().querySelectorAll(".animation-row")).toHaveLength(2);
   expect(within(pane()).queryByText("shape")).toBeNull();
   // Selecting the outline still edits the picture's one logical animation.
   pick("border");
@@ -198,7 +198,7 @@ it("offers one animation row and one set of controls for an imported picture and
       .map((el) => el.animationOrder),
   ).toEqual([2, 2, 2]);
   click("Remove Picture 1 animation", pane());
-  expect(within(pane()).getAllByRole("listitem")).toHaveLength(1);
+  expect(pane().querySelectorAll(".animation-row")).toHaveLength(1);
   expect(
     editor
       .deck()
@@ -206,7 +206,7 @@ it("offers one animation row and one set of controls for an imported picture and
       .every((el) => !el.animation),
   ).toBe(true);
   act(() => editor.slide().undo());
-  expect(within(pane()).getAllByRole("listitem")).toHaveLength(2);
+  expect(pane().querySelectorAll(".animation-row")).toHaveLength(2);
   click("None", ribbon());
   expect(
     editor
@@ -246,7 +246,7 @@ it("applies the ribbon effect only to highlighted bullets, and uses the whole bo
   ]);
   expect(
     within(pane()).getByRole("button", {
-      name: "1. • Second bullet (paragraph 2)",
+      name: "• Second bullet (paragraph 2)",
     }),
   ).toBeTruthy();
   act(() => restoreTiptapSelection(live, second, second));

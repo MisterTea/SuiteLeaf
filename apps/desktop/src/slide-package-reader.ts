@@ -1,9 +1,13 @@
-import { open, stat } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  blake3Hex,
   readZipCentralDirectory,
   readZipEntry,
   slideGlobalSchema,
+  slideHistorySchema,
   slidePackageManifestSchema,
+  zipEntryRangeReader,
   type Slide,
   type SlideGlobal,
   type SlidePackageManifest,
@@ -19,11 +23,32 @@ const decoder = new TextDecoder();
  * blobs on demand without reading the entire presentation into memory.
  */
 export class DesktopSlidePackageReader {
+  readonly source = randomUUID();
   private entries: Map<string, ZipCentralEntry> | null = null;
   private manifestCache: SlidePackageManifest | null = null;
   private globalSlidesCache: Record<string, Slide> | null = null;
+  private packDirectories = new Map<string, Map<string, ZipCentralEntry>>();
+  private pinned?: FileHandle;
 
   constructor(private filePath: string) {}
+
+  async pin() {
+    this.pinned ??= await open(this.filePath, "r");
+  }
+
+  async close() {
+    const handle = this.pinned;
+    this.pinned = undefined;
+    await handle?.close();
+  }
+
+  async fingerprint() {
+    if (!this.pinned) throw new Error("The presentation is no longer open.");
+    const hash = createHash("sha256");
+    for await (const bytes of this.pinned.createReadStream({ start: 0, autoClose: false }))
+      hash.update(bytes);
+    return hash.digest("hex");
+  }
 
   private async withRange<T>(
     work: (
@@ -31,18 +56,67 @@ export class DesktopSlidePackageReader {
       readRange: (offset: number, length: number) => Promise<Uint8Array>,
     ) => Promise<T>,
   ): Promise<T> {
-    const info = await stat(this.filePath);
-    const handle = await open(this.filePath, "r");
+    const pinned = this.pinned;
+    const handle = pinned ?? await open(this.filePath, "r");
     try {
+      const info = await handle.stat();
       const readRange = async (offset: number, length: number) => {
+        if (offset < 0 || length < 0 || offset + length > info.size)
+          throw new Error("Invalid slide package byte range.");
         const buf = Buffer.allocUnsafe(length);
-        const { bytesRead } = await handle.read(buf, 0, length, offset);
-        return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+        let read = 0;
+        while (read < length) {
+          const { bytesRead } = await handle.read(buf, read, length - read, offset + read);
+          if (!bytesRead) throw new Error("Slide package is truncated.");
+          read += bytesRead;
+        }
+        return buf;
       };
       return await work(info.size, readRange);
     } finally {
-      await handle.close();
+      if (!pinned) await handle.close();
     }
+  }
+
+  get manifest() {
+    return this.manifestCache;
+  }
+
+  async readManifest() {
+    if (this.manifestCache) return this.manifestCache;
+    const bytes = await this.readMember("manifest.json");
+    if (!bytes) throw new Error("Slide package is missing manifest.json.");
+    this.manifestCache = slidePackageManifestSchema.parse(JSON.parse(decoder.decode(bytes)));
+    return this.manifestCache;
+  }
+
+  async readHistory() {
+    const bytes = await this.readMember("history.json");
+    return bytes && slideHistorySchema.parse(JSON.parse(decoder.decode(bytes)));
+  }
+
+  readPack(hash: string) {
+    return this.readMember(`packs/${hash}.zip`);
+  }
+
+  async readFonts() {
+    const result = new Map<string, Uint8Array>();
+    await Promise.all(Object.keys(this.manifestCache?.fonts ?? {}).map(async (hash) => {
+      const entry = [...(this.entries?.keys() ?? [])].find((name) =>
+        name === `fonts/${hash}` || name.startsWith(`fonts/${hash}.`));
+      const bytes = entry && await this.readMember(entry);
+      if (!bytes || blake3Hex(bytes) !== hash) throw new Error("Presentation font is missing or damaged.");
+      result.set(hash, bytes);
+    }));
+    return result;
+  }
+
+  private async readMember(name: string) {
+    return this.withRange(async (size, readRange) => {
+      this.entries ??= await readZipCentralDirectory(size, readRange);
+      const entry = this.entries.get(name);
+      return entry && readZipEntry(entry, readRange);
+    });
   }
 
   /** Bootstrap: reads manifest.json + global.json + active slide in O(1) I/O. */
@@ -108,7 +182,24 @@ export class DesktopSlidePackageReader {
       if (!this.entries) {
         this.entries = await readZipCentralDirectory(size, readRange);
       }
-      const ext = this.manifestCache?.media[hash]?.ext;
+      const media = this.manifestCache?.media[hash];
+      if (media?.pack) {
+        const pack = this.entries.get(`packs/${media.pack}.zip`);
+        if (!pack || pack.compressionMethod !== 0) throw new Error("Invalid image pack.");
+        const range = await zipEntryRangeReader(pack, readRange);
+        let directory = this.packDirectories.get(media.pack);
+        if (!directory) {
+          directory = await readZipCentralDirectory(pack.uncompressedSize, range);
+          this.packDirectories.set(media.pack, directory);
+        }
+        const image = directory.get(hash);
+        if (!image || image.compressionMethod !== 0 || image.uncompressedSize !== media.size)
+          throw new Error("Invalid image pack entry.");
+        const bytes = await readZipEntry(image, range);
+        if (blake3Hex(bytes) !== hash) throw new Error("Image pack entry hash mismatch.");
+        return bytes;
+      }
+      const ext = media?.ext;
       const entry =
         (ext ? this.entries.get(`media/${hash}.${ext}`) : undefined) ??
         this.entries.get(`media/${hash}`) ??

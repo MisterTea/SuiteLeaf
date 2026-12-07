@@ -14,14 +14,15 @@ export function useAnimationPreview(
   root: RefObject<HTMLDivElement | null>,
   slide: Slide | undefined,
 ) {
-  const [request, setRequest] = useState<{ key?: string } | null>(null);
+  const [request, setRequest] = useState<{ target?: string | number } | null>(null);
   const animations = useRef<Animation[]>([]);
   useEffect(() => {
     if (!request || !slide) return;
-    const entries = animationGroups(slide).filter(
-      (entry) =>
-        !request.key ||
-        entry.members.some((member) => member.key === request.key),
+    const { target } = request;
+    const entries = animationGroups(slide).filter((entry) =>
+      typeof target === "number"
+        ? entry.click === target
+        : !target || entry.members.some((member) => member.key === target),
     );
     const timeline = animationPreviewTimeline(entries).flatMap(
       ({ entry, delay }) =>
@@ -98,7 +99,7 @@ export function useAnimationPreview(
   }, [request, slide, root]);
   return {
     playing: !!request,
-    play: (key?: string) => setRequest({ key }),
+    play: (target?: string | number) => setRequest({ target }),
     stop: () => setRequest(null),
   };
 }

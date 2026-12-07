@@ -67,6 +67,13 @@ describe("animation click order", () => {
     expect(read.map((item) => item.order)).toEqual([1, 1]);
   });
 
+  it.each([
+    '<p:transition spd="med"/>',
+    '<p:transition spd="med"> </p:transition>',
+  ])("imports %s without a visual transition", (markup) => {
+    expect(readSlideMotion(`<p:sld>${markup}</p:sld>`).transition).toBeUndefined();
+  });
+
   it("treats a PowerPoint cut as instant and writes that cut back", async () => {
     const read = readSlideMotion(
       '<p:sld><p:transition spd="slow"><p:cut/></p:transition></p:sld>',

@@ -68,6 +68,7 @@ describe("desktop preload bridge", () => {
       [bridge.moveFile("a", "w"), ["files:move", "a", "w"]],
       [bridge.list(), ["files:list"]],
       [bridge.get("a"), ["files:get", "a"]],
+      [bridge.getLockMetadata!("a"), ["files:lock-metadata", "a"]],
       [bridge.save(record), ["files:save", record]],
       [bridge.remove("a"), ["files:remove", "a"]],
       [bridge.open(), ["files:open"]],

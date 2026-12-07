@@ -93,6 +93,7 @@ vi.mock("../apps/desktop/src/store", async (load) => {
     close: vi.fn(),
     list: vi.fn(async () => ["listed"]),
     get: vi.fn(async (id: string) => ({ got: id })),
+    getLockMetadata: vi.fn(() => ({ kind: "doc", driveLinked: false })),
     save: vi.fn(async (record: unknown) => record),
     remove: vi.fn(async (id: string) => ({ removed: id })),
     openPath: vi.fn(async (path: string) => ({ opened: path })),
@@ -451,9 +452,11 @@ describe("folders", () => {
 
 describe("file handlers", () => {
   it("validate file IDs before reaching the store", async () => {
-    for (const channel of ["files:get", "files:remove", "files:move"])
+    for (const channel of ["files:get", "files:lock-metadata", "files:remove", "files:move"])
       await expect(invoke(channel, 42)).rejects.toThrow("Invalid file ID.");
     expect(await invoke("files:list")).toEqual(["listed"]);
+    expect(await invoke("files:lock-metadata", "a")).toEqual({ kind: "doc", driveLinked: false });
+    expect(mocks.store.getLockMetadata).toHaveBeenCalledWith("a");
     expect(await invoke("files:get", "a")).toEqual({ got: "a" });
     expect(await invoke("files:remove", "a")).toEqual({ removed: "a" });
     expect(await invoke("files:move", "a", "Work")).toEqual({

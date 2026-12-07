@@ -9,6 +9,7 @@ import {
   renderWorkspace,
   runMenu,
   storageExtras,
+  storageModule,
 } from "./workspace-fakes";
 
 vi.mock("../../apps/web/src/storage", async () => (await import("./workspace-fakes")).storageModule);
@@ -594,9 +595,41 @@ describe("Workspace on the desktop", () => {
     } as never;
   });
 
+  it.each(["on open", "after a manual save", "after autosave"])(
+    "leaves an unchanged file without writing %s",
+    async (when) => {
+      const plan = store("slide");
+      await open(plan);
+      if (when !== "on open") {
+        act(() => editorProps().onChange({ ...plan.file.content, changed: true }));
+        if (when === "after a manual save") act(() => menu("save"));
+        await waitFor(() => expect(window.suiteleaf!.setDirty).toHaveBeenLastCalledWith(false));
+        expect(fake.saves).toHaveLength(1);
+      }
+      fake.saves.length = 0;
+      fireEvent.click(screen.getByRole("button", { name: "Back to files" }));
+      expect(screen.queryByText("Saving content")).toBeNull();
+      expect(await screen.findByText("Somewhere else")).toBeTruthy();
+      expect(fake.saves).toHaveLength(0);
+    },
+  );
+
+  it("saves edits first reported when the editor flushes on exit", async () => {
+    const plan = store("sheet");
+    await open(plan);
+    fake.actions!.flush.mockImplementationOnce(async () => {
+      editorProps().onChange({ ...plan.file.content, changed: true });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Back to files" }));
+    expect(await screen.findByText("Somewhere else")).toBeTruthy();
+    expect(fake.saves).toHaveLength(1);
+    expect(saved(plan.file.id).file.content).toMatchObject({ changed: true });
+  });
+
   it("shows saving progress while leaving Slides and clears it on failure or success", async () => {
     const plan = store("slide");
     await open(plan);
+    act(() => editorProps().onChange({ ...plan.file.content, changed: true }));
     const back = screen.getByRole("button", { name: "Back to files" });
     const firstSave = Promise.withResolvers<void>();
     fake.actions!.flush.mockReturnValueOnce(firstSave.promise);
@@ -765,6 +798,28 @@ describe("Workspace assistant on this device", () => {
 });
 
 describe("Workspace locks", () => {
+  it("reads desktop file content once, after taking the local lock", async () => {
+    const plan = store();
+    fake.session = { url: "https://drive.example", user: { id: "ada" } };
+    const getLockMetadata = vi.fn(async () => ({ kind: "doc", driveLinked: false }));
+    vi.stubGlobal("suiteleaf", { getLockMetadata, onMenu: vi.fn(), setDirty: vi.fn() });
+    const get = vi.spyOn(storageModule.storage, "get");
+    const request = vi.fn(async (_name: string, _options: unknown, run: (lock: object) => Promise<void>) => {
+      expect(getLockMetadata).toHaveBeenCalledWith(plan.file.id);
+      expect(get).not.toHaveBeenCalled();
+      await run({});
+    });
+    Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+    try {
+      await open(plan);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(get).toHaveBeenCalledExactlyOnceWith(plan.file.id);
+    } finally {
+      get.mockRestore();
+      Object.defineProperty(navigator, "locks", { value: undefined, configurable: true });
+    }
+  });
+
   it("says the file is open in another tab when the lock never frees", async () => {
     const plan = store();
     const request = vi.fn(async (_name: string, _options: unknown, run: (lock: null) => Promise<void>) => run(null));

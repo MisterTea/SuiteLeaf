@@ -124,6 +124,16 @@ export function animationGroupContains(
   return group.members.some((member) => member.id === elementId);
 }
 
+export function animationSteps(slide: Slide | undefined) {
+  const steps: { click: number; actions: AnimationGroup[] }[] = [];
+  for (const action of animationGroups(slide)) {
+    const step = steps.at(-1);
+    if (step?.click === action.click) step.actions.push(action);
+    else steps.push({ click: action.click, actions: [action] });
+  }
+  return steps;
+}
+
 function editEntry(
   el: SlideElement,
   entry: AnimationEntry,
@@ -171,6 +181,74 @@ function editEntry(
           ...(patch.order !== undefined ? { animationOrder: patch.order } : {}),
           ...(patch.trigger ? { animationTrigger: patch.trigger } : {}),
         }),
+  };
+}
+
+export type AnimationDropTarget = { group: number } | { before: number };
+
+export function moveAnimationToStep(
+  deck: Presentation,
+  slideId: string,
+  key: string,
+  target: AnimationDropTarget,
+): Presentation | null {
+  const slide = deck.slides[slideId];
+  const steps = animationSteps(slide);
+  const source = steps.find((step) =>
+    step.actions.some((action) => action.key === key),
+  );
+  if (!slide || !source) return null;
+  const action = source.actions.find((action) => action.key === key)!;
+  if ("group" in target) {
+    const destination = steps.find((step) => step.click === target.group);
+    if (!destination || destination === source) return null;
+    destination.actions.push(action);
+  } else {
+    const index = target.before - 1;
+    if (index < 0 || index > steps.length) return null;
+    if (
+      source.actions.length === 1 &&
+      (target.before === source.click || target.before === source.click + 1)
+    ) return null;
+    steps.splice(index, 0, { click: target.before, actions: [action] });
+  }
+  source.actions = source.actions.filter((item) => item !== action);
+
+  // Keep shared orders within existing steps. A moved action gets its own
+  // order and follows the destination's last action when it joins a step.
+  let order = 0;
+  const edits = new Map<
+    string,
+    { member: AnimationEntry; order: number; trigger?: AnimationTrigger }[]
+  >();
+  for (const step of steps) {
+    step.actions.forEach((item, index) => {
+      const startsStep = index === 0;
+      const needsClick = startsStep && (order > 0 || step === source || item === action);
+      if (index === 0 || item === action || item.order !== step.actions[index - 1].order)
+        order++;
+      const trigger =
+        needsClick && item.trigger !== "click"
+          ? "click"
+          : index > 0 && item === action && item.trigger === "click"
+            ? "with"
+            : undefined;
+      for (const member of item.members) {
+        const updates = edits.get(member.id) ?? [];
+        updates.push({ member, order, trigger });
+        edits.set(member.id, updates);
+      }
+    });
+  }
+  const elements = slide.elements.map((el) =>
+    edits.get(el.id)?.reduce(
+      (next, { member, order, trigger }) => editEntry(next, member, { order, trigger }),
+      el,
+    ) ?? el,
+  );
+  return {
+    ...deck,
+    slides: { ...deck.slides, [slideId]: { ...slide, timing: undefined, elements } },
   };
 }
 

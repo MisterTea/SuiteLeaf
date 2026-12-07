@@ -158,7 +158,8 @@ export function sheetEditorActions(ctx: SheetActionsContext): EditorActions {
     spelling,
   } = ctx;
   return {
-    flush: async () => {
+    flush: async (options) => {
+      if (options?.pendingOnly && !pending.current) return;
       await api.current?.getFormula().onCalculationResultApplied(10000);
       if (pending.current) persist.current();
     },

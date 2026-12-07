@@ -67,6 +67,7 @@ export const slideMediaEntrySchema = z.object({
   mime: z.string().min(1).max(120),
   size: z.number().int().nonnegative(),
   ext: z.string().max(16).optional(),
+  pack: z.string().regex(BLAKE3_HEX_RE).optional(),
 });
 export type SlideMediaEntry = z.infer<typeof slideMediaEntrySchema>;
 
@@ -98,7 +99,7 @@ export type SlideHistory = z.infer<typeof slideHistorySchema>;
 
 export const slidePackageManifestSchema = z.object({
   format: z.literal("suiteleaf"),
-  version: z.literal(2),
+  version: z.union([z.literal(2), z.literal(3)]),
   kind: z.literal("slide"),
   id: z.string().min(1),
   title: z.string().min(1).max(200),
@@ -116,9 +117,15 @@ export const slidePackageManifestSchema = z.object({
   slideOrder: z.array(z.string().min(1)).min(1),
   slides: z.record(z.string(), slideSummarySchema),
   media: z.record(z.string(), slideMediaEntrySchema),
+  imagePacks: z.record(z.string().regex(BLAKE3_HEX_RE), z.number().int().positive()).optional(),
   fonts: z.record(z.string(), slideFontEntrySchema).optional(),
   history: slideSectionRefSchema.optional(),
-});
+}).refine(
+  (manifest) => Object.values(manifest.media).every((entry) =>
+    !entry.pack || (manifest.version === 3 && entry.mime.startsWith("image/") && !!manifest.imagePacks?.[entry.pack]),
+  ),
+  "Invalid image pack reference.",
+);
 export type SlidePackageManifest = z.infer<typeof slidePackageManifestSchema>;
 
 /**

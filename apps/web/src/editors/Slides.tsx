@@ -182,7 +182,7 @@ export default function Slides({
    * One drawing serves the editor's backdrop, the thumbnails, and the slideshow.
    * It holds still while a box on the slide is being typed in.
    */
-  const marpPages = useMarpPages(deck, { paused: !!(liveLines || (liveId && liveElement?.type === "text")) });
+  const marpPages = useMarpPages(deck, { paused: !!(liveLines || (liveId && liveElement?.type === "text")), mediaId: driveItemId });
   const [marpSplit, setMarpSplit] = useMarpSplit();
   /** The slides on either side of the show stay loaded, so MARP's drawing is ready on arrival. */
   const marpShow = !!deck.marp && !!marpPages;
@@ -255,7 +255,7 @@ export default function Slides({
     updateElement,
     publishLive: history.publishLive,
   });
-  const deckExports = useSlideExports(state, { file, marpDraft });
+  const deckExports = useSlideExports(state, { file, marpDraft, driveItemId });
   const { printing, printSlides } = deckExports;
   const showControls = useShowControls(state, { file, marpDraft, marpPages, driveItemId, onError });
   const { beginShow, endShow, videoGate } = showControls;

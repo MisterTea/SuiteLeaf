@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::{
     backup::{BackupManifest, verify_backup},
-    blobs::{BlobStore, Hash, Manifest},
+    blobs::{BlobStore, Hash, version_objects},
 };
 
 /// Copy blobs that are not already in `parent`. `parent` is checked first.
@@ -42,15 +42,10 @@ pub fn export_incremental(
     let parent_store = BlobStore::open(&parent.join("blobs"))?;
     let mut needed = BTreeSet::new();
     for content in contents {
-        let missing = source.missing(content)?;
-        if !missing.is_empty() {
-            bail!("That backup is incomplete.");
-        }
-        needed.insert(*content);
-        let encoded = source
-            .get(content)?
-            .context("That backup content cannot be read.")?;
-        needed.extend(Manifest::decode(&encoded)?.chunks);
+        needed.extend(
+            version_objects(*content, |hash| source.get(hash))?
+                .context("That backup is incomplete.")?,
+        );
     }
     let archive = BlobStore::open(&dest.join("blobs"))?;
     let result = (|| -> Result<BackupManifest> {
@@ -115,14 +110,10 @@ pub fn restore_chain(
     let mut bodies = Vec::new();
     for hex in &contents {
         let hash: Hash = hex.parse().with_context(|| format!("content id {hex}"))?;
-        let Some(encoded) = first_blob(&roots, &hash)? else {
-            bail!("That backup is incomplete.");
-        };
-        if Hash::of(&encoded) != hash {
-            bail!("That backup blob is corrupt.");
-        }
-        needed.insert(hash);
-        needed.extend(Manifest::decode(&encoded)?.chunks);
+        needed.extend(
+            version_objects(hash, |hash| first_blob(&roots, hash))?
+                .context("That backup is incomplete.")?,
+        );
     }
     for hash in &needed {
         let Some(bytes) = first_blob(&roots, hash)? else {
@@ -300,13 +291,10 @@ fn check_incremental(
 }
 
 fn content_in(roots: &[std::path::PathBuf], content: &Hash) -> Result<bool> {
-    let Some(encoded) = first_blob(roots, content)? else {
+    let Some(objects) = version_objects(*content, |hash| first_blob(roots, hash))? else {
         return Ok(false);
     };
-    if Hash::of(&encoded) != *content {
-        bail!("That backup blob is corrupt.");
-    }
-    for chunk in Manifest::decode(&encoded)?.chunks {
+    for chunk in objects {
         let Some(body) = first_blob(roots, &chunk)? else {
             return Ok(false);
         };
