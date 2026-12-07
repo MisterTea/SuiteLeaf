@@ -20,6 +20,8 @@ export interface AiStatus {
 
 export interface AiGenerateRequest {
   prompt: string;
+  /** Smaller versions of the prompt for Android AICore, in order of preference. */
+  aicoreFallbackPrompts?: string[];
   maxTokens: number;
   /** Generation ends when the output ends with one of these (they are kept in the output). */
   stop: string[];

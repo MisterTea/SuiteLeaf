@@ -12,6 +12,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AiGenerateEvent, AiModelInfo } from "@suiteleaf/core/ai";
 import type { LocalModel } from "./backend";
 import { gemmaFormat, type ChatFormat } from "./chat-format";
+import { aicoreFallbackPrompts } from "./aicore-format";
 
 /** Per-request numbers, for the sidebar and the storyboard metrics. */
 export interface GenerationStats {
@@ -105,12 +106,13 @@ export function createLocalStreamFn(model: LocalModel, options: LocalStreamOptio
     const messages = context.messages as Message[];
     const declared = getCurrentTools(messages);
     const tools = declared.length ? declared : ((context as { tools?: typeof declared }).tools ?? []);
-    const prompt = format.render(
-      getCurrentSystemPrompt(messages),
-      tools,
-      messages.filter((m) => m.role !== "system"),
-      (m) => (m.responseId ? raws.get(m.responseId) : undefined),
-    );
+    const systemPrompt = getCurrentSystemPrompt(messages);
+    const conversation = messages.filter((m) => m.role !== "system");
+    const rawReply = (m: AssistantMessage) => (m.responseId ? raws.get(m.responseId) : undefined);
+    const prompt = format.render(systemPrompt, tools, conversation, rawReply);
+    const fallbackPrompts = format.info.id === "aicore-full"
+      ? aicoreFallbackPrompts(systemPrompt, tools, conversation, rawReply)
+      : undefined;
     let raw = "";
     let done = 0;
     let mode: "text" | "tool" | "thinking" = format.startsThinking ? "thinking" : "text";
@@ -316,7 +318,13 @@ export function createLocalStreamFn(model: LocalModel, options: LocalStreamOptio
     let cancel = () => {};
     const generate = (text: string, limit: number, capped: boolean) => {
       cancel = model.generate(
-        { prompt: text, maxTokens: limit, stop: format.info.stop, ...format.info.sampling },
+        {
+          prompt: text,
+          ...(fallbackPrompts ? { aicoreFallbackPrompts: fallbackPrompts } : {}),
+          maxTokens: limit,
+          stop: format.info.stop,
+          ...format.info.sampling,
+        },
         (event) => {
           if (event.type === "text") {
             raw += event.text;

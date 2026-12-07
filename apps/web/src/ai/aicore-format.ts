@@ -19,6 +19,7 @@ function renderAiCorePrompt(
   tools: Tool[],
   messages: Message[],
   raw: (message: AssistantMessage) => string | undefined,
+  limits?: { snapshot: number; history: number; currentUser?: Message },
 ): string {
   const sections: string[] = [];
   sections.push(systemPrompt.trim());
@@ -38,13 +39,17 @@ function renderAiCorePrompt(
   for (const message of messages) {
     if (message.role === "system") continue;
     if (message.role === "user") {
-      sections.push(`User: ${userText(message).trim()}`);
+      const text = userText(message).trim();
+      const context = limits ? compactAppState(text, limits.snapshot) : text;
+      sections.push(`User: ${limits && message !== limits.currentUser ? excerpt(context, limits.history) : context}`);
     } else if (message.role === "toolResult") {
-      sections.push(`Tool result (${message.toolName}): ${resultText(message).trim()}`);
+      const text = resultText(message).trim();
+      sections.push(`Tool result (${message.toolName}): ${limits ? excerpt(text, limits.history) : text}`);
     } else if (message.role === "assistant") {
       const rawText = raw(message);
       if (rawText !== undefined) {
-        sections.push(`Assistant: ${rawText.trim()}`);
+        const text = rawText.trim();
+        sections.push(`Assistant: ${limits ? excerpt(text, limits.history) : text}`);
       } else {
         const parts: string[] = [];
         for (const item of message.content) {
@@ -55,13 +60,69 @@ function renderAiCorePrompt(
             );
           }
         }
-        if (parts.length) sections.push(`Assistant: ${parts.join("\n")}`);
+        if (parts.length) {
+          const text = parts.join("\n");
+          sections.push(`Assistant: ${limits ? excerpt(text, limits.history) : text}`);
+        }
       }
     }
   }
 
   sections.push("Assistant:");
   return sections.join("\n\n");
+}
+
+function excerpt(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  // Leave surrogate pairs intact when cutting an excerpt.
+  return text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "\n[Remaining context omitted.]";
+}
+
+function compactAppState(text: string, limit: number) {
+  return text.replace(/(<app_state>\n)([\s\S]*?)(\n<\/app_state>)/g, (_, open, state, close) =>
+    open + excerpt(state, limit) + close,
+  );
+}
+
+/** Smaller prompts preserve the current request and give recent tool results room. */
+export function aicoreFallbackPrompts(
+  systemPrompt: string,
+  tools: Tool[],
+  messages: Message[],
+  raw: (message: AssistantMessage) => string | undefined,
+): string[] {
+  const reversedIndex = [...messages].reverse().findIndex((message) => message.role === "user");
+  const userIndex = reversedIndex < 0 ? -1 : messages.length - 1 - reversedIndex;
+  const current = messages[userIndex];
+  const subsequent = messages.slice(userIndex + 1);
+  const request = current?.role === "user" ? compactAppState(userText(current), 0).toLowerCase() : "";
+  const words = new Set(request.match(/[a-z]+/g));
+  const latestResult = [...subsequent].reverse().find((message) => message.role === "toolResult");
+  const ranked = tools.map((tool) => {
+    const relevant = tool.name.split("_").filter((word) => word.length > 2 && words.has(word)).length;
+    const priority = tool.name === "read_presentation" || tool.name === latestResult?.toolName;
+    return { tool, score: relevant + (priority ? 10 : 0) };
+  }).sort((a, b) => b.score - a.score);
+
+  const instructions = systemPrompt + "\nIf context was omitted, state the scope of your answer when it matters." +
+    (tools.some((tool) => tool.name === "read_presentation")
+      ? " Use read_presentation with from_slide and to_slide to read small groups of slides when you need more detail."
+      : "");
+  return [
+    { snapshot: 4800, history: 2800, tools: 10, messages: 4 },
+    { snapshot: 1800, history: 1600, tools: 5, messages: 2 },
+    { snapshot: 480, history: 800, tools: 2, messages: 2 },
+  ].map((limits) => {
+    const previousCount = Math.max(0, limits.messages - subsequent.length);
+    const start = Math.max(0, userIndex - previousCount);
+    return renderAiCorePrompt(
+      instructions,
+      ranked.slice(0, limits.tools).map(({ tool }) => tool),
+      [...messages.slice(start, userIndex + 1), ...subsequent.slice(-limits.messages)],
+      raw,
+      { ...limits, currentUser: current, snapshot: latestResult ? Math.min(limits.snapshot, 480) : limits.snapshot },
+    );
+  });
 }
 
 function parseAiCoreCall(body: string): ParsedCall {

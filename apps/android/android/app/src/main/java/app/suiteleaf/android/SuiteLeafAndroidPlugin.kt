@@ -25,10 +25,14 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.GenAiException
+import com.google.mlkit.genai.prompt.Candidate
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.ModelPreference
 import com.google.mlkit.genai.prompt.ModelReleaseStage
+import com.google.mlkit.genai.prompt.TextPart
+import com.google.mlkit.genai.prompt.generateContentRequest
 import com.google.mlkit.genai.prompt.generationConfig
 import com.google.mlkit.genai.prompt.modelConfig
 import java.io.InputStream
@@ -36,6 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -309,28 +314,61 @@ class SuiteLeafAndroidPlugin : Plugin() {
             call.reject("Missing generation id or prompt.")
             return
         }
-        call.resolve()
+        val fallbacks = call.getArray("fallbackPrompts")
+        val prompts = buildList {
+            add(prompt)
+            if (fallbacks != null) {
+                for (index in 0 until fallbacks.length()) add(fallbacks.getString(index))
+            }
+        }.distinct()
+        val requestedOutput = (call.getInt("maxTokens") ?: 512).coerceAtLeast(1)
 
-        val job = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val startedAt = System.currentTimeMillis()
             var firstTokenAt: Long? = null
             var outputChars = 0
+            var promptTokens = 0
             try {
                 val model = getOrCreateModel()
-                model.generateContentStream(prompt).collect { response ->
-                    val chunk = response.candidates.firstOrNull()?.text ?: ""
-                    if (chunk.isNotEmpty()) {
-                        if (firstTokenAt == null) firstTokenAt = System.currentTimeMillis()
-                        outputChars += chunk.length
-                        notifyListeners(
-                            "aicoreEvent",
-                            JSObject().apply {
-                                put("id", id)
-                                put("type", "text")
-                                put("text", chunk)
-                            },
-                        )
+                val tokenLimit = model.getTokenLimit()
+                // Reserve enough room for a useful answer while favoring the most complete prompt.
+                val reservedOutput = minOf(requestedOutput, 512, maxOf(1, tokenLimit / 4))
+                var generated = false
+                var reachedOutputLimit = false
+                for (candidate in prompts) {
+                    try {
+                        val input = TextPart(candidate)
+                        promptTokens = model.countTokens(generateContentRequest(input) {}).totalTokens
+                        val availableOutput = tokenLimit - promptTokens
+                        if (availableOutput < reservedOutput) continue
+                        val request = generateContentRequest(input) {
+                            maxOutputTokens = minOf(requestedOutput, availableOutput)
+                        }
+                        model.generateContentStream(request).collect { response ->
+                            val reply = response.candidates.firstOrNull()
+                            if (reply?.finishReason == Candidate.FinishReason.MAX_TOKENS) reachedOutputLimit = true
+                            val chunk = reply?.text.orEmpty()
+                            if (chunk.isNotEmpty()) {
+                                if (firstTokenAt == null) firstTokenAt = System.currentTimeMillis()
+                                outputChars += chunk.length
+                                notifyListeners(
+                                    "aicoreEvent",
+                                    JSObject().apply {
+                                        put("id", id)
+                                        put("type", "text")
+                                        put("text", chunk)
+                                    },
+                                )
+                            }
+                        }
+                        generated = true
+                        break
+                    } catch (e: GenAiException) {
+                        if (firstTokenAt != null || e.errorCode != GenAiException.ErrorCode.REQUEST_TOO_LARGE) throw e
                     }
+                }
+                if (!generated) {
+                    throw IllegalArgumentException("This request is too long for Gemini Nano. Shorten the request or ask about fewer slides at a time.")
                 }
                 val now = System.currentTimeMillis()
                 val promptMs = (firstTokenAt ?: now) - startedAt
@@ -340,8 +378,8 @@ class SuiteLeafAndroidPlugin : Plugin() {
                     JSObject().apply {
                         put("id", id)
                         put("type", "done")
-                        put("reason", "stop")
-                        put("promptTokens", prompt.length / 4)
+                        put("reason", if (reachedOutputLimit) "length" else "stop")
+                        put("promptTokens", promptTokens)
                         put("cachedTokens", 0)
                         put("outputTokens", (outputChars + 3) / 4)
                         put("promptMs", promptMs)
@@ -355,7 +393,7 @@ class SuiteLeafAndroidPlugin : Plugin() {
                         put("id", id)
                         put("type", "done")
                         put("reason", "aborted")
-                        put("promptTokens", prompt.length / 4)
+                        put("promptTokens", promptTokens)
                         put("cachedTokens", 0)
                         put("outputTokens", (outputChars + 3) / 4)
                         put("promptMs", 0)
@@ -376,6 +414,8 @@ class SuiteLeafAndroidPlugin : Plugin() {
             }
         }
         activeJobs[id] = job
+        call.resolve()
+        job.start()
     }
 
     @PluginMethod

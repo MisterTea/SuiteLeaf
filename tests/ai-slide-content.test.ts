@@ -219,6 +219,15 @@ describe("slide text tools", () => {
     expect(out).toContain("Slide 3 [title] title: Thanks");
   });
 
+  it("reads a range with the original slide numbers", async () => {
+    const { call } = slidesHarness(threeSlides());
+    const out = await call("read_presentation", { from_slide: 2, to_slide: 3 });
+    expect(out).not.toContain("Slide 1");
+    expect(out).toContain("Slide 2");
+    expect(out).toContain("Slide 3 [title] title: Thanks");
+    await expect(call("read_presentation", { from_slide: 3, to_slide: 2 })).rejects.toThrow("Choose a slide range");
+  });
+
   it("reads and replaces MARP markdown only on a MARP deck", async () => {
     const plain = slidesHarness(threeSlides());
     await expect(plain.call("read_marp")).rejects.toThrow("not a MARP deck");

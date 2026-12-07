@@ -84,12 +84,24 @@ export function slideContentTools(ctx: SlidesAgentContext): SuiteTool[] {
     tool({
       name: "read_presentation",
       label: "Read slides",
-      description: "List every slide: its number, layout, text in each box, other objects, background and speaker notes.",
-      parameters: Type.Object({}),
+      description: "Read slide numbers, layouts, text, objects, backgrounds and notes. Omit the range to read every slide.",
+      parameters: Type.Object({
+        from_slide: Type.Optional(Type.Integer({ minimum: 1, description: "First slide number." })),
+        to_slide: Type.Optional(Type.Integer({ minimum: 1, description: "Last slide number, inclusive." })),
+      }),
       target: () => document.querySelector('[aria-label="Slide thumbnails"]'),
-      execute() {
+      execute({ from_slide, to_slide }) {
         const deck = ctx.deck();
-        return `"${ctx.title}", ${deck.slideOrder.length} slide(s)${themeLine(deck)}:\n${deck.slideOrder.map((id, i) => describeSlide(deck.slides[id], i)).join("\n")}`;
+        const start = from_slide ?? 1;
+        const end = to_slide ?? deck.slideOrder.length;
+        if ((from_slide !== undefined || to_slide !== undefined) &&
+            (start < 1 || end < start || end > deck.slideOrder.length)) {
+          throw new ToolError(`Choose a slide range from 1 to ${deck.slideOrder.length}.`);
+        }
+        return `"${ctx.title}", ${deck.slideOrder.length} slide(s)${themeLine(deck)}:\n${deck.slideOrder
+          .slice(start - 1, end)
+          .map((id, i) => describeSlide(deck.slides[id], start - 1 + i))
+          .join("\n")}`;
       },
     }),
     tool({

@@ -63,6 +63,7 @@ export interface SuiteLeafAndroidNativePlugin {
   aicoreGenerate(options: {
     id: string;
     prompt: string;
+    fallbackPrompts?: string[];
     maxTokens: number;
     temperature?: number;
     topK?: number;

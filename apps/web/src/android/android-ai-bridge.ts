@@ -156,6 +156,7 @@ export function createAndroidAiBridge(plugin: SuiteLeafAndroidNativePlugin): AiB
         .aicoreGenerate({
           id,
           prompt: request.prompt,
+          fallbackPrompts: request.aicoreFallbackPrompts,
           maxTokens: request.maxTokens,
           temperature: request.temperature,
           topK: request.topK,

@@ -25,7 +25,7 @@ import type {
   NativeAiCoreStatus,
   SuiteLeafAndroidNativePlugin,
 } from "../apps/web/src/android/native-plugin";
-import { normalizeContext } from "@earendil-works/pi-ai";
+import { normalizeContext, Type } from "@earendil-works/pi-ai";
 import { formatFor } from "../apps/web/src/ai/chat-format";
 import { createLocalStreamFn, localModelDescriptor } from "../apps/web/src/ai/model-stream";
 import { formatModelId, localModel, setAiRuntime, usesPiProviderStream } from "../apps/web/src/ai/backend";
@@ -181,5 +181,52 @@ describe("Android AICore (ModelPreference.FULL) AI bridge & backend", () => {
         arguments: { x: 1 },
       },
     ]);
+  });
+
+  it("passes smaller versions of a large deck prompt to Android while preserving the question", async () => {
+    const { plugin, emitEvent } = createMockPlugin();
+    const ai = createAndroidAiBridge(plugin);
+    window.suiteleaf = { platform: "android", ai } as unknown as DesktopBridge;
+    const model = localModel();
+    await model.load();
+    const format = formatFor("aicore-full");
+    const stream = await createLocalStreamFn(model, { format })(
+      localModelDescriptor(format.info, "aicore"),
+      normalizeContext({
+        systemPrompt: "You are SuiteLeaf assistant.",
+        tools: [
+          ...Array.from({ length: 30 }, (_, i) => ({
+            name: `format_object_${i}`,
+            description: "Format an object on the slide.",
+            parameters: Type.Object({}),
+          })),
+          {
+            name: "read_presentation",
+            description: "Read slides.",
+            parameters: Type.Object({ from_slide: Type.Number(), to_slide: Type.Number() }),
+          },
+        ],
+        messages: [{
+          role: "user",
+          content: `<app_state>\nOpen presentation: "Search", 40 slides.\n${"Slide text and notes. ".repeat(600)}\n</app_state>\n\nWhat can we do to make this presentation better?`,
+          timestamp: Date.now(),
+        }],
+      }),
+      {},
+    );
+
+    const [request] = vi.mocked(plugin.aicoreGenerate).mock.calls[0];
+    const fallbacks = request.fallbackPrompts!;
+    expect(fallbacks.length).toBeGreaterThan(0);
+    expect(fallbacks.every((prompt, i) => prompt.length < (i ? fallbacks[i - 1] : request.prompt).length)).toBe(true);
+    for (const prompt of fallbacks) {
+      expect(prompt).toContain('Open presentation: "Search", 40 slides.');
+      expect(prompt).toContain("[Remaining context omitted.]");
+      expect(prompt).toContain('"name":"read_presentation"');
+      expect(prompt).toContain("What can we do to make this presentation better?");
+      expect(prompt).toContain("</app_state>");
+    }
+    emitEvent({ id: request.id, type: "error", message: "Test complete" });
+    await stream.result();
   });
 });
