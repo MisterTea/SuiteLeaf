@@ -35,6 +35,7 @@ RUN npm ci --prefix packages/supermail --workspaces=false --no-audit --no-fund -
 COPY apps/web apps/web
 COPY packages/core packages/core
 COPY packages/supermail/src packages/supermail/src
+COPY packages/supermail/electron/bugcatcher.js packages/supermail/electron/bugcatcher.js
 COPY services services
 ENV VITE_SUITELEAF_SERVER=1
 # Vite's live set reaches about 3.3 GiB. A 3.5 GiB cap aborts Node (exit 134)
