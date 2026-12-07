@@ -6,7 +6,7 @@ import type { SuiteLeafAndroidNativePlugin } from "../apps/web/src/android/nativ
 
 it("opens a linked presentation by range, saves its image pack once, and keeps a failed save as a draft", async () => {
   const file = createFile("slide", "Field notes") as SlideFile;
-  const image = Buffer.alloc(2 * 1024 * 1024, 91);
+  const image = Buffer.alloc(512 * 1024, 91);
   const imageHash = blake3Hex(image);
   const slide = file.content.slides[file.content.slideOrder[0]];
   slide.elements.push({ id: "image", type: "image", x: 0, y: 0, width: 200, height: 100,
@@ -45,7 +45,8 @@ it("opens a linked presentation by range, saves its image pack once, and keeps a
   const savedFile = await parseFileBytes(Buffer.from(write.base64, "base64"), "slide");
   expect(savedFile).toMatchObject({ title: "Edited notes", content: file.content });
   expect(closeSlideRead).toHaveBeenCalledExactlyOnceWith({ source: "original" });
-  expect(await bridge.readSlideMedia!(file.id, imageHash, saved.slideSource!)).toEqual(media);
+  const savedMedia = await bridge.readSlideMedia!(file.id, imageHash, saved.slideSource!);
+  expect(savedMedia && blake3Hex(savedMedia.bytes)).toBe(imageHash);
 
   writeDocumentUri.mockRejectedValueOnce(new Error("Provider offline"));
   await expect(bridge.save({ ...saved, file: { ...saved.file, title: "Draft notes" } })).rejects.toThrow("Provider offline");

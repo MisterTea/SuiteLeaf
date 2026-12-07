@@ -120,9 +120,12 @@ test("the file menu opens, reveals, downloads, renames, moves, copies, and share
     await expect.poll(() => output).toContain(`suiteleaf-test: revealed ${join(docs, "Garden", "Plan.sldoc")}`);
     await expect(menuFor("Sketch")).toHaveCount(0);
     await fileLink("Sketch").click({ button: "right" });
+    const openingEditor = app.waitForEvent("window");
     await menuFor("Sketch").getByRole("button", { name: "Open Sketch", exact: true }).click();
-    await expect(page.locator("[aria-label='Document content']")).toBeVisible();
-    expect(await page.evaluate(() => location.hash)).toContain("/file/");
+    const editor = await openingEditor;
+    await expect(editor.getByRole("textbox", { name: "Document content" })).toBeVisible();
+    await expect(editor).toHaveURL(/#\/file\//);
+    await expect(fileLink("Sketch")).toBeVisible();
     expect(errors).toEqual([]);
     expect(output).not.toContain("suiteleaf-test: menu prompt");
   } finally {
