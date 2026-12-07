@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createFile, type DesktopBridge, type FileRecord } from "@suiteleaf/core";
+import { createAndroidUpdaterBridge } from "../../apps/web/src/android/android-updater";
 import { AndroidHome } from "../../apps/web/src/home/AndroidHome";
 
 describe("AndroidHome", () => {
@@ -86,6 +87,28 @@ describe("AndroidHome", () => {
     await waitFor(() => {
       expect(screen.getByText("Created editor")).toBeTruthy();
     });
+  });
+
+  it("offers the update found at startup and installs it only when tapped", async () => {
+    const check = vi.fn(async () => ({ value: { version: "0.2.3", body: "" } }));
+    const install = vi.fn(async () => {});
+    install.mockRejectedValueOnce(new Error("Could not download the update"));
+    const updater = createAndroidUpdaterBridge({ check, install }, { autoStart: false });
+    window.suiteleaf!.updater = updater;
+    render(<MemoryRouter><AndroidHome /></MemoryRouter>);
+    expect(screen.queryByRole("region", { name: "App update" })).toBeNull();
+
+    await act(() => updater.checkAutomatically());
+    expect(check).toHaveBeenCalledWith({ manual: false, startup: true });
+    const banner = screen.getByRole("region", { name: "App update" });
+    expect(within(banner).getByRole("status").textContent).toContain("SuiteLeaf 0.2.3");
+    expect(install).not.toHaveBeenCalled();
+
+    fireEvent.click(within(banner).getByRole("button", { name: "Install update" }));
+    expect((await within(banner).findByRole("alert")).textContent).toBe("Could not download the update");
+    await act(async () => fireEvent.click(within(banner).getByRole("button", { name: "Install update" })));
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(within(banner).queryByRole("alert")).toBeNull();
   });
 
   it("shows progress after file selection and ignores a cancelled open that finishes late", async () => {

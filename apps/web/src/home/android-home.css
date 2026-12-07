@@ -55,6 +55,37 @@
   font-size: 14px;
 }
 
+.android-home-update {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.android-home-update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.android-home-update-actions p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.android-home-update-actions button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
 .android-open-btn {
   width: 100%;
   display: flex;

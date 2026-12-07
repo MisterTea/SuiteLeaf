@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   createFile,
+  type AndroidUpdateInfo,
   type FileRecord,
   type Kind,
 } from "@suiteleaf/core";
@@ -64,6 +65,30 @@ export function AndroidHome() {
   const [opening, setOpening] = useState<string | null>(null);
   const openRequest = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
+  const updater = window.suiteleaf?.updater;
+  const [update, setUpdate] = useState<AndroidUpdateInfo | null>(() => updater?.getAvailable() ?? null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState("");
+
+  useEffect(() => {
+    if (!updater) return;
+    const unsubscribe = updater.onAvailable(setUpdate);
+    setUpdate(updater.getAvailable());
+    return unsubscribe;
+  }, [updater]);
+
+  const installUpdate = async () => {
+    if (!updater || installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateError("");
+    try {
+      await updater.install();
+    } catch (err) {
+      setUpdateError(message(err));
+    } finally {
+      setInstallingUpdate(false);
+    }
+  };
 
   const activeStorage = () => window.suiteleaf ?? storage;
 
@@ -185,6 +210,17 @@ export function AndroidHome() {
       </header>
 
       <main className="android-home-main">
+        {update && updater ? (
+          <section className="android-home-update" aria-label="App update">
+            <div className="android-home-update-actions">
+              <p role="status">SuiteLeaf {update.version} is available.</p>
+              <button type="button" disabled={installingUpdate} onClick={() => void installUpdate()}>
+                {installingUpdate ? "Downloading update…" : "Install update"}
+              </button>
+            </div>
+            {updateError ? <p className="android-home-error" role="alert">{updateError}</p> : null}
+          </section>
+        ) : null}
         {error ? (
           <div className="android-home-error" role="alert">
             {error}
