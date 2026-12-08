@@ -8,6 +8,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFile, kindFromName } from "@suiteleaf/core";
+import JSZip from "jszip";
 import type { DriveItem } from "../../apps/web/src/node-client";
 
 const state = vi.hoisted(() => ({
@@ -15,6 +17,7 @@ const state = vi.hoisted(() => ({
 }));
 
 const exportText = vi.hoisted(() => vi.fn(async () => {}));
+const exportBinary = vi.hoisted(() => vi.fn(async () => {}));
 
 const drive = vi.hoisted(() => ({
   list: vi.fn(async (parentId: string | null) =>
@@ -39,7 +42,13 @@ const drive = vi.hoisted(() => ({
   }),
   keepCopy: vi.fn(async () => {}),
   read: vi.fn(async (id: string) => ({ text: `{"id":"${id}"}`, versionId: "v1" })),
-  create: vi.fn(),
+  readBytes: vi.fn(async () => ({ bytes: Uint8Array.of(80, 75) })),
+  create: vi.fn(async ({ name, parentId, mime }: { name: string; parentId: string | null; mime: string }) => {
+    const created = makeItem(`office-${name}`, name, parentId, { mime, headVersionId: null });
+    state.items.push(created);
+    return created;
+  }),
+  write: vi.fn(async (_id: string, _body: Blob, _mime: string) => {}),
   deleteForever: vi.fn(async (id: string) => {
     state.items = state.items.filter((i) => i.id !== id);
   }),
@@ -81,10 +90,12 @@ function makeItem(
 vi.mock("../../apps/web/src/node-client", () => ({
   drive,
   getSession: () => ({ url: "https://drive.example", user: { id: "ada" } }),
+  openDriveFile: vi.fn(async (item: DriveItem) => ({ file: createFile(kindFromName(item.name)!) })),
 }));
 
 vi.mock("../../apps/web/src/storage", () => ({
   exportText,
+  exportBinary,
 }));
 
 import { DriveBrowser } from "../../apps/web/src/drive/DriveBrowser";
@@ -102,6 +113,7 @@ beforeEach(() => {
   sessionStorage.clear();
   for (const fn of Object.values(drive)) fn.mockClear();
   exportText.mockClear();
+  exportBinary.mockClear();
 });
 
 afterEach(() => {
@@ -281,6 +293,71 @@ describe("DriveBrowser multi-select and bulk actions", () => {
     expect(drive.keepCopy).toHaveBeenCalledWith("doc-a");
     expect(drive.keepCopy).toHaveBeenCalledWith("deck-c");
   });
+
+  it("converts the right-click selection and shows the Office files in the source folder", async () => {
+    const parentId = "f-archive";
+    state.items.push(
+      makeItem("notes", "Notes.sldoc", parentId),
+      makeItem("budget", "Budget.slsheet", parentId),
+      makeItem("pitch", "Pitch.sslides", parentId),
+      makeItem("drawing", "Sketch.sldraw", parentId),
+      makeItem("other", "Other.slslides", parentId),
+      makeItem("old-copy", "Pitch.pptx", parentId),
+    );
+    render(<DriveBrowser inline mode="open" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    for (const name of ["Notes.sldoc", "Budget.slsheet", "Pitch.sslides", "Sketch.sldraw"]) {
+      fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${name}` }));
+    }
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Pitch.sslides" }));
+    const menu = screen.getByRole("menu", { name: "Actions for Pitch.sslides" });
+    fireEvent.click(within(menu).getByRole("button", { name: "Convert to MS Office" }));
+
+    await screen.findByText("Converted 3 files to MS Office.", undefined, { timeout: 10_000 });
+    expect(drive.create).toHaveBeenCalledTimes(3);
+    expect(drive.write).toHaveBeenCalledTimes(3);
+    expect(drive.update).not.toHaveBeenCalled();
+    const outputs = [
+      ["Budget.xlsx", "xl/workbook.xml"],
+      ["Notes.docx", "word/document.xml"],
+      ["Pitch.pptx", "ppt/presentation.xml"],
+    ];
+    for (const [name, part] of outputs) {
+      expect(drive.create).toHaveBeenCalledWith(expect.objectContaining({ name, parentId, kind: "file" }));
+      const [, body] = drive.write.mock.calls.find(([id]) => id === `office-${name}`)!;
+      const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(body);
+      });
+      expect((await JSZip.loadAsync(bytes)).file(part)).toBeTruthy();
+    }
+    expect(screen.getAllByRole("button", { name: "Pitch.pptx" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Budget.xlsx" }));
+    await waitFor(() => expect(exportBinary).toHaveBeenCalledWith(
+      "Budget.xlsx",
+      Uint8Array.of(80, 75),
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ));
+  }, 15_000);
+
+  it("continues the selection after a failed Office upload and removes the empty export from the folder", async () => {
+    drive.write.mockRejectedValueOnce(new Error("Upload failed."));
+    render(<DriveBrowser inline mode="open" />);
+    for (const name of ["Alpha.sldoc", "Budget.slsheet"]) {
+      fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${name}` }));
+    }
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Alpha.sldoc" }));
+    fireEvent.click(screen.getByRole("button", { name: "Convert to MS Office" }));
+
+    await screen.findByText("Converted 1 file to MS Office.", undefined, { timeout: 10_000 });
+    expect((await screen.findByRole("alert")).textContent).toContain("Alpha.sldoc (Upload failed.)");
+    expect(drive.update).toHaveBeenCalledWith("office-Alpha.docx", { trashed: true });
+    expect(screen.queryByRole("button", { name: "Alpha.docx" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Alpha.sldoc" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Budget.xlsx" })).toBeTruthy();
+  }, 15_000);
 
   it("restores and permanently deletes multiple selected items in Trash", async () => {
     render(<DriveBrowser inline mode="open" />);

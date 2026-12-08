@@ -4,6 +4,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileOutput,
   FolderInput,
   FolderOpen,
   FolderSearch,
@@ -23,6 +24,7 @@ export interface DriveMenuPopupProps {
   onOpenInNewTab?: () => void;
   reveal?: { label: string; onReveal: () => void };
   onDownload?: () => void;
+  onConvertToOffice?: () => void;
   onRename?: () => void;
   onMove?: () => void;
   onCopy?: () => void;
@@ -41,6 +43,7 @@ export function DriveMenuPopup({
   onOpenInNewTab,
   reveal,
   onDownload,
+  onConvertToOffice,
   onRename,
   onMove,
   onCopy,
@@ -126,6 +129,7 @@ export function DriveMenuPopup({
         : null}
       {file ? entry("Download", `Download ${item.name}`, <Download size={15} />, onDownload) : null}
       {reveal ? entry(reveal.label, reveal.label, <FolderSearch size={15} />, reveal.onReveal) : null}
+      {entry("Convert to MS Office", "Convert to MS Office", <FileOutput size={15} />, onConvertToOffice)}
       {entry("Rename", `Rename ${item.name}`, <Pencil size={15} />, onRename)}
       {file ? entry("Move", `Move ${item.name}`, <FolderInput size={15} />, onMove) : null}
       {file ? entry("Copy", `Copy ${item.name}`, <Copy size={15} />, onCopy) : null}

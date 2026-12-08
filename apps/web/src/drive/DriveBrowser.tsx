@@ -56,6 +56,7 @@ import { place } from "./drive-place";
 import { DriveMenuPopup } from "./DriveMenuPopup";
 import { ShareDialog } from "./ShareDialog";
 import { listedFileMenu, useDriveFileActions } from "./drive-file-actions";
+import { canConvertToOffice, officeMimeForName } from "./drive-office";
 import {
   DEFAULT_DRIVE_SORT,
   formatDriveSize,
@@ -588,6 +589,8 @@ export function DriveBrowser({
   const choose = (item: DriveItem) => {
     if (item.kind === "file" && mode === "open" && isNativeName(item.name)) {
       void openFile(item, (signal) => select(item, signal));
+    } else if (item.kind === "file" && mode === "open" && officeMimeForName(item.name)) {
+      downloadDriveFile(item);
     } else {
       void select(item);
     }
@@ -605,6 +608,7 @@ export function DriveBrowser({
     setSharing,
     downloadDriveFile,
     downloadDriveFiles,
+    convertDriveFiles,
     copyDriveFile,
     copyDriveFiles,
     shareDriveFile,
@@ -618,7 +622,10 @@ export function DriveBrowser({
 
   const visible = sortDriveItems(
     items.filter(
-      (i) => !routing.error && (i.kind === "folder" || mode === "save" || isNativeName(i.name)),
+      (item) => !routing.error && (
+        item.kind === "folder" || mode === "save" || isNativeName(item.name) ||
+        (inline && officeMimeForName(item.name))
+      ),
     ),
     sort,
   );
@@ -841,6 +848,10 @@ export function DriveBrowser({
                   className="drive-item drive-search-hit"
                   disabled={busy}
                   onClick={(e) => {
+                    if (mode === "open" && officeMimeForName(hit.name)) {
+                      downloadDriveFile(hit);
+                      return;
+                    }
                     if (mode === "open" && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault();
                       openInNewTab(hit);
@@ -849,7 +860,7 @@ export function DriveBrowser({
                     chooseHit(hit);
                   }}
                   onAuxClick={(e) => {
-                    if (mode === "open" && e.button === 1) {
+                    if (mode === "open" && e.button === 1 && !officeMimeForName(hit.name)) {
                       e.preventDefault();
                       openInNewTab(hit);
                     }
@@ -868,13 +879,15 @@ export function DriveBrowser({
                     mode={mode}
                     busy={busy}
                     popupRef={menuPopup}
-                    onOpen={() => chooseHit(hit)}
-                    onOpenInNewTab={() => openInNewTab(hit)}
+                    {...(!officeMimeForName(hit.name) && {
+                      onOpen: () => chooseHit(hit),
+                      onOpenInNewTab: () => openInNewTab(hit),
+                      onShare: () => shareDriveFile(hit),
+                    })}
                     onDownload={() => downloadDriveFile(hit)}
                     onRename={() => renameLoaded(hit.id)}
                     onMove={() => moveLoaded(hit.id)}
                     onCopy={() => copyDriveFile(hit)}
-                    onShare={() => shareDriveFile(hit)}
                     onClose={() => {
                       setMenuId(null);
                       setMenuPoint(null);
@@ -896,6 +909,11 @@ export function DriveBrowser({
           </p>
         ) : (
           visible.map((item) => {
+            const convertTargets = mode === "open" && menuId === item.id && menuPoint
+              ? (selection.isSelected(item.id) ? selection.selected : [item]).filter(
+                  (target) => canConvertToOffice(target) && (view !== "shared" || target.parentId !== null),
+                )
+              : [];
             const edit = lastEditOf(item);
             const edited = edit
               ? `Last edited by ${edit.name}, ${versionWhen(edit.at)}`
@@ -948,7 +966,7 @@ export function DriveBrowser({
                   disabled={busy}
                   onClick={(e) => {
                     if (view !== "trash") {
-                      if (item.kind === "file" && mode === "open" && (e.metaKey || e.ctrlKey)) {
+                      if (item.kind === "file" && mode === "open" && (e.metaKey || e.ctrlKey) && !officeMimeForName(item.name)) {
                         e.preventDefault();
                         openInNewTab(item);
                         return;
@@ -957,7 +975,7 @@ export function DriveBrowser({
                     }
                   }}
                   onAuxClick={(e) => {
-                    if (view !== "trash" && item.kind === "file" && mode === "open" && e.button === 1) {
+                    if (view !== "trash" && item.kind === "file" && mode === "open" && e.button === 1 && !officeMimeForName(item.name)) {
                       e.preventDefault();
                       openInNewTab(item);
                     }
@@ -1075,6 +1093,7 @@ export function DriveBrowser({
                         mode={mode}
                         busy={busy}
                         popupRef={menuPopup}
+                        onConvertToOffice={convertTargets.length ? () => convertDriveFiles(convertTargets) : undefined}
                         {...listedFileMenu(item, mode, {
                           choose,
                           openInNewTab,

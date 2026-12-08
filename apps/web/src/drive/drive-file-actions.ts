@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { isNativeName, kindFromName, mimeFor } from "@suiteleaf/core";
 import { drive, type DriveItem } from "../node-client";
-import { exportText } from "../storage";
+import { exportBinary, exportText } from "../storage";
+import { message } from "../error-message";
+import { convertDriveFileToOffice, officeMimeForName } from "./drive-office";
 
 /** Menu actions for a file in the folder list. Viewers can open and share. */
 export function listedFileMenu(
@@ -19,13 +21,14 @@ export function listedFileMenu(
   },
 ) {
   const file = item.kind === "file" && mode === "open";
+  const native = file && isNativeName(item.name);
   const editor = item.role === "owner" || item.role === "editor";
   return {
-    onOpen: file && isNativeName(item.name) ? () => actions.choose(item) : undefined,
-    onOpenInNewTab: file ? () => actions.openInNewTab(item) : undefined,
+    onOpen: native ? () => actions.choose(item) : undefined,
+    onOpenInNewTab: native ? () => actions.openInNewTab(item) : undefined,
     onDownload: file ? () => actions.download(item) : undefined,
     onCopy: file ? () => actions.copy(item) : undefined,
-    onShare: file ? () => actions.share(item) : undefined,
+    onShare: native ? () => actions.share(item) : undefined,
     onMove: item.kind === "file" && editor ? () => actions.move(item) : undefined,
     onRename: editor ? () => actions.rename(item) : undefined,
     onMoveToTrash: editor ? () => actions.trash(item) : undefined,
@@ -65,6 +68,12 @@ export function useDriveFileActions(
     if (targets.length === 0) return;
     void act(async () => {
       await runEach(`Downloading ${targets.length} files`, targets, async (target) => {
+        const officeMime = officeMimeForName(target.name);
+        if (officeMime) {
+          const { bytes } = await drive.readBytes(target.id);
+          await exportBinary(target.name, bytes, officeMime);
+          return;
+        }
         const { text } = await drive.read(target.id);
         const kind = kindFromName(target.name);
         await exportText(target.name, text, kind ? mimeFor(kind) : "application/json");
@@ -73,6 +82,23 @@ export function useDriveFileActions(
   };
   const downloadDriveFile = (target: { id: string; name: string }) =>
     downloadDriveFiles([target]);
+  const convertDriveFiles = (targets: readonly DriveItem[]) => {
+    if (targets.length === 0) return;
+    void act(async () => {
+      const failures: string[] = [];
+      const processed = await runEach(`Converting ${targets.length} files to MS Office`, targets, async (target) => {
+        try {
+          await convertDriveFileToOffice(target);
+        } catch (error) {
+          failures.push(`${target.name} (${message(error)})`);
+        }
+      });
+      await refresh();
+      const converted = processed.length - failures.length;
+      setKept(converted > 0 ? `Converted ${converted} ${converted === 1 ? "file" : "files"} to MS Office.` : "");
+      if (failures.length > 0) throw new Error(`Could not convert ${failures.join(", ")}.`);
+    });
+  };
   const copyDriveFiles = (
     targets: readonly { id: string; name: string }[],
     onDone?: () => void,
@@ -125,6 +151,7 @@ export function useDriveFileActions(
     setSharing,
     downloadDriveFile,
     downloadDriveFiles,
+    convertDriveFiles,
     copyDriveFile,
     copyDriveFiles,
     shareDriveFile,

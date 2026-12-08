@@ -91,6 +91,7 @@ export function kindFromName(name: string): Kind | null | undefined {
   if (!base.includes(".")) return undefined;
   const ext = base.split(".").pop()?.toLowerCase();
   if (ext === LEGACY_EXTENSION) return null;
+  if (ext === "sslides") return "slide";
   return (Object.keys(nativeExtensions) as Kind[]).find(
     (k) => nativeExtensions[k] === ext,
   );

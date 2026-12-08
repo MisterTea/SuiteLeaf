@@ -502,7 +502,7 @@ export const drive = {
   },
   async write(
     id: string,
-    body: string,
+    body: string | Blob,
     mime: string,
     ifMatch?: string,
   ): Promise<DriveItem> {
