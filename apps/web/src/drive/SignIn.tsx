@@ -71,9 +71,12 @@ export function SignInScreen({
   }));
 
   useEffect(() => {
-    loadProviders(serverUrl)
-      .then(setAvailable)
-      .catch((e) => setError(message(e)));
+    const passwordOnly: AuthProviders = {
+      providers: [],
+      emailAndPassword: true,
+      username: true,
+    };
+    loadProviders(serverUrl).then(setAvailable).catch(() => setAvailable(passwordOnly));
   }, [serverUrl]);
 
   const field = (key: keyof typeof form) => ({
@@ -293,14 +296,9 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
     setError("");
     try {
       const resolved = await probeServer(url);
-      if (getSession()?.url === resolved) {
-        await switchMode({ kind: "cluster", serverUrl: resolved });
-        return;
-      }
-      const prov = await loadProviders(resolved);
-      setServerUrl(resolved);
-      setAvailable(prov);
-      setBusy(false);
+      // Remember the server and open its sign-in screen. Password sign-in
+      // does not wait on the optional social-provider list.
+      await switchMode({ kind: "cluster", serverUrl: resolved });
     } catch (e) {
       setError(message(e));
       setBusy(false);

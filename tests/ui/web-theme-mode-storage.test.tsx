@@ -294,6 +294,23 @@ describe("app mode", () => {
     expect((await resolveMode()).mode).toEqual({ kind: "single" });
   });
 
+  it("opens the cluster a restored sign-in belongs to", async () => {
+    vi.stubGlobal("fetch", () => info({ name: "static host" }));
+    localStorage.setItem(
+      "suiteleaf:node-session",
+      JSON.stringify({
+        url: "https://n.example",
+        token: "t",
+        user: { id: "u", name: "Ann" },
+      }),
+    );
+    const { resolveMode } = await import("../../apps/web/src/mode");
+    expect((await resolveMode()).mode).toEqual({
+      kind: "cluster",
+      serverUrl: "https://n.example",
+    });
+  });
+
   it("saves a new mode and reloads, or hands it to the desktop app", async () => {
     const reload = vi.fn();
     vi.spyOn(window, "location", "get").mockReturnValue({

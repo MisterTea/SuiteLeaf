@@ -63,13 +63,22 @@ jobs:
         with:
           context: .
           file: Dockerfile.vercel
+          tags: suiteleaf-vercel:preview
+          load: true
           builder: ${{ steps.buildx.outputs.name }}
           platforms: linux/amd64
-          outputs: type=cacheonly
           provenance: false
           sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max,ignore-error=true
+      - name: Migrate the preview database
+        if: steps.changes.outputs.cloud == 'true'
+        run: |
+          envfile=.vercel/.env.preview.local
+          test -f "$envfile"
+          grep -q '^DATABASE_URL' "$envfile"
+          docker run --rm --env-file "$envfile" \
+            --entrypoint suiteleaf-node suiteleaf-vercel:preview migrate-cloud
       - name: Build on GitHub and deploy the preview
         if: steps.changes.outputs.cloud == 'true'
         env:
