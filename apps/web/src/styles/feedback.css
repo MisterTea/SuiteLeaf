@@ -24,7 +24,9 @@
   position: fixed;
   right: 20px;
   bottom: 20px;
-  z-index: 900;
+  /* Above the page, under panels and the slide filmstrip so it cannot
+     cover Print or New slide. */
+  z-index: 20;
   width: 42px;
   height: 42px;
   padding: 0;
@@ -40,6 +42,13 @@
 
 body.slides-presenting .debug-button-floating {
   display: none;
+}
+
+@media (max-width: 700px) {
+  /* The phone filmstrip's New slide control sits in the bottom-right corner. */
+  body:has(.workspace[data-editor-kind="slide"]) .debug-button-floating {
+    bottom: 112px;
+  }
 }
 
 body.agent-open .debug-button-floating {

@@ -230,6 +230,8 @@
   flex-direction: column;
   flex-shrink: 0;
   overflow-y: auto;
+  position: relative;
+  z-index: 30;
 }
 .slides-sidebar-header {
   display: flex;

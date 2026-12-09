@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { appModeSchema, type AppMode } from "@suiteleaf/core";
-import { signOut } from "./node-client";
+import { getSession, signOut } from "./node-client";
 
 export interface ResolvedMode {
   mode: AppMode;
@@ -107,8 +107,24 @@ export async function resolveMode(): Promise<ResolvedMode> {
     /* A corrupt preference falls back to single-node mode. */
   }
   const parsed = appModeSchema.safeParse(saved);
+  const savedMode = parsed.success ? parsed.data : { kind: "single" as const };
+  // A stored sign-in opens its cluster when that server answers, including
+  // after a disconnect cleared the saved mode and the session was put back.
+  // A server that does not answer leaves the session in place and stays local.
+  const session = getSession();
+  if (
+    session &&
+    !(savedMode.kind === "cluster" && savedMode.serverUrl === session.url) &&
+    isClusterNode(await nodeInfo(session.url, 3000))
+  ) {
+    return {
+      mode: { kind: "cluster", serverUrl: session.url },
+      locked: false,
+      demo: false,
+    };
+  }
   return {
-    mode: parsed.success ? parsed.data : { kind: "single" },
+    mode: savedMode,
     locked: false,
     demo: false,
   };

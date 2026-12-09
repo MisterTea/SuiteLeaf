@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { LogOut, Mail, Settings, Unplug } from "lucide-react";
+import { LogOut, Mail, Unplug } from "lucide-react";
 import { createFile } from "@suiteleaf/core";
 import { drive, signOut } from "../node-client";
 import { DriveBrowser, type DriveControl } from "../drive/DriveBrowser";
@@ -52,7 +52,6 @@ function AccountChip({
   serverUrl: string;
   onError: (error: string) => void;
 }) {
-  const navigate = useNavigate();
   const session = useNodeSession();
   const { locked } = useMode();
   const [busy, setBusy] = useState(false);
@@ -67,15 +66,6 @@ function AccountChip({
     session.user.name || session.user.username || session.user.email || "";
   return (
     <div className="account-chip">
-      <button
-        type="button"
-        className="sidebar-icon-button"
-        aria-label="Settings"
-        title="Settings"
-        onClick={() => navigate("/settings")}
-      >
-        <Settings size={18} aria-hidden="true" />
-      </button>
       <span className="account-avatar" aria-hidden="true">
         {(name || "?").slice(0, 1).toUpperCase()}
       </span>

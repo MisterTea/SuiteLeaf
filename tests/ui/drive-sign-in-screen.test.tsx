@@ -189,35 +189,27 @@ describe("SignInScreen", () => {
 });
 
 describe("ConnectDialog", () => {
-  it("probes a server, prompts for sign-in, and switches mode after authentication", async () => {
+  it("opens the server's sign-in screen after a successful probe", async () => {
     hoisted.probeServer.mockResolvedValue("https://drive.example");
-    hoisted.providers.mockResolvedValue({ providers: [], inviteOnly: false });
-    hoisted.signIn.mockResolvedValue({ url: "https://drive.example", token: "tok", user: { id: "u1" } });
     render(<ConnectDialog onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Server address"), { target: { value: "drive.example" } });
     fireEvent.submit(screen.getByRole("dialog", { name: "Connect to a SuiteLeaf server" }));
-    expect(await screen.findByRole("dialog", { name: "Sign in to SuiteLeaf" })).toBeTruthy();
-    expect(hoisted.probeServer).toHaveBeenCalledWith("drive.example");
-    expect(hoisted.switchMode).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByLabelText("Email or username"), { target: { value: "ada@example.com" } });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret123" } });
-    fireEvent.submit(screen.getByRole("dialog", { name: "Sign in to SuiteLeaf" }));
     await waitFor(() =>
       expect(hoisted.switchMode).toHaveBeenCalledWith({ kind: "cluster", serverUrl: "https://drive.example" }),
     );
-    expect(hoisted.signIn).toHaveBeenCalledWith("https://drive.example", "ada@example.com", "secret123");
+    expect(hoisted.probeServer).toHaveBeenCalledWith("drive.example");
   });
 
-  it("allows going back to change the server from the sign-in step", async () => {
+  it("does not wait on the provider list before opening the sign-in screen", async () => {
     hoisted.probeServer.mockResolvedValue("https://drive.example");
-    hoisted.providers.mockResolvedValue({ providers: [], inviteOnly: true });
+    hoisted.providers.mockRejectedValue(new Error("This node does not offer sign-in."));
     render(<ConnectDialog onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Server address"), { target: { value: "drive.example" } });
     fireEvent.submit(screen.getByRole("dialog", { name: "Connect to a SuiteLeaf server" }));
-    expect(await screen.findByRole("dialog", { name: "Sign in to SuiteLeaf" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Change server" }));
-    expect(screen.getByRole("dialog", { name: "Connect to a SuiteLeaf server" })).toBeTruthy();
+    await waitFor(() =>
+      expect(hoisted.switchMode).toHaveBeenCalledWith({ kind: "cluster", serverUrl: "https://drive.example" }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows why a server could not be used and closes", async () => {

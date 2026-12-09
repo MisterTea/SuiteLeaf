@@ -91,7 +91,13 @@ vi.mock("../../apps/web/src/ai/AgentSidebar", () => ({
 vi.mock("../../apps/web/src/feedback/FeedbackButton", () => ({
   FeedbackButton: () => <button type="button" aria-label="Report a bug">Bug</button>,
 }));
-vi.mock("../../apps/web/src/document-settings", () => ({ SettingsButton: () => null }));
+vi.mock("../../apps/web/src/document-settings", () => ({
+  SettingsButton: () => (
+    <button type="button" aria-label="Settings">
+      Settings
+    </button>
+  ),
+}));
 vi.mock("../../apps/web/src/drive/drive-files", () => ({
   createInDrive: hoisted.createInDrive,
   keepCreated: hoisted.keepCreated,

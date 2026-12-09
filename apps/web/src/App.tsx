@@ -19,6 +19,7 @@ import SignUpPage from "./sign-up";
 import { AdminScreen } from "./admin/Admin";
 import { SignInScreen, useNodeSession } from "./drive/SignIn";
 import { ModeContext, resolveMode, useMode, type ResolvedMode } from "./mode";
+import { library } from "./storage";
 import { AgentLayer } from "./ai/AgentSidebar";
 import { TemplateGallery } from "./templates/gallery";
 import { disconnectFromServer } from "./drive/drive-files";
@@ -143,8 +144,19 @@ export default function App() {
   const [mode, setMode] = useState<ResolvedMode>();
   useEffect(() => {
     if (signUp) return;
+    let cancel = false;
     void finishSignOut();
-    void resolveMode().then(setMode);
+    void (async () => {
+      const next = await resolveMode();
+      // Open the local library before the home is interactive. Cluster mode
+      // does not list it, and a later raw open would otherwise create an empty
+      // database that can never accept a cached file.
+      if (!window.suiteleaf) await library.open().catch(() => {});
+      if (!cancel) setMode(next);
+    })();
+    return () => {
+      cancel = true;
+    };
   }, [signUp]);
   if (signUp) return <SignUpPage token={signUp} />;
   if (!mode)

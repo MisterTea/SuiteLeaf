@@ -56,8 +56,9 @@ desktop source changes skip both jobs. Run the workflow manually with
 container smoke test in `ci.yml` still runs.
 
 Production secrets remain in Vercel project settings. Do not commit environment
-files. Schema changes still require a separately reviewed migration before the
-new server is released. Do not deploy with `vercel deploy --prod` without
+files. The preview workflow migrates the testing database before it deploys.
+Production schema changes still need a reviewed migration before that server
+is released. Do not deploy with `vercel deploy --prod` without
 `--prebuilt`: that command builds on Vercel again.
 
 ### PR deployment check
@@ -72,9 +73,17 @@ fail the check. Updates cancel the older check for that PR.
 Enable it as follows:
 
 1. Configure Vercel Preview variables with a **testing** Neon database, private
-   Blob store, auth secret, and bootstrap token hash. Migrate that testing
-   database separately. Do not inherit production database or storage
-   credentials. Avoid a production `SUITELEAF_PUBLIC_URL` override in Preview.
+   Blob store, auth secret, and bootstrap token hash. The preview workflow
+   runs `suiteleaf-node migrate-cloud` against that database before it
+   deploys. `vercel pull` cannot read Sensitive variables: it writes
+   `[SENSITIVE]` instead of the URL. Make Preview `DATABASE_URL` and
+   `DATABASE_URL_UNPOOLED` Encrypted rather than Sensitive, or store the
+   testing database's direct Neon URL as the GitHub environment secret
+   `PREVIEW_DATABASE_URL_UNPOOLED` on `vercel-preview`. The workflow pulls
+   the PR branch's Preview variables, because a branch override replaces the
+   generic Preview database. Do not inherit
+   production database or storage credentials. Avoid a production
+   `SUITELEAF_PUBLIC_URL` override in Preview.
 2. Keep the GitHub environment `vercel-preview` with required reviewers. Review
    the exact PR revision before approving the job: it builds that revision and
    deploys it with environment credentials. Fork pull requests do not receive
