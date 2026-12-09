@@ -73,8 +73,10 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true
       - name: Migrate the preview database
         if: steps.changes.outputs.cloud == 'true'
-        run: |
-          node scripts/preview-migrate-env.mjs .vercel/.env.preview.local
+        env:
+          PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+          PREVIEW_DATABASE_URL_UNPOOLED: ${{ secrets.PREVIEW_DATABASE_URL_UNPOOLED }}
+        run: node scripts/preview-migrate-env.mjs .vercel/.env.preview.local
       - name: Build on GitHub and deploy the preview
         if: steps.changes.outputs.cloud == 'true'
         env:

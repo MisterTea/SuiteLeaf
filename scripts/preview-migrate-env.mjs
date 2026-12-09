@@ -17,9 +17,14 @@ export function isPostgresUrl(value) {
   return typeof value === "string" && /^postgres(ql)?:\/\//.test(value);
 }
 
-export function chooseDatabaseUrl(env) {
-  const key = ORDER.find((name) => isPostgresUrl(env[name]));
-  return key ? { key, url: env[key] } : null;
+export function chooseDatabaseUrl(pulled, overrides = {}) {
+  const candidates = [
+    ["PREVIEW_DATABASE_URL_UNPOOLED", overrides.PREVIEW_DATABASE_URL_UNPOOLED],
+    ["PREVIEW_DATABASE_URL", overrides.PREVIEW_DATABASE_URL],
+    ...ORDER.map((name) => [name, pulled[name]]),
+  ];
+  const found = candidates.find(([, value]) => isPostgresUrl(value));
+  return found ? { key: found[0], url: found[1] } : null;
 }
 
 function describe(env) {
@@ -32,12 +37,20 @@ function describe(env) {
 
 function migrate(envFile) {
   const env = parseEnv(readFileSync(envFile, "utf8"));
-  const chosen = chooseDatabaseUrl(env);
+  const chosen = chooseDatabaseUrl(env, process.env);
   if (!chosen) {
+    const sensitive = ["DATABASE_URL", "DATABASE_URL_UNPOOLED"].filter(
+      (key) => env[key] === "[SENSITIVE]",
+    );
     console.error("No Postgres URL was readable from the Vercel Preview environment.");
     console.error(describe(env));
+    if (sensitive.length) {
+      console.error(
+        `${sensitive.join(" and ")} ${sensitive.length > 1 ? "are" : "is"} Sensitive, so vercel pull writes [SENSITIVE] and cannot migrate.`,
+      );
+    }
     console.error(
-      "vercel pull must return DATABASE_URL as a postgres:// or postgresql:// URL. If that variable is sensitive and the CLI cannot read it, add the Neon URL as the GitHub environment secret PREVIEW_DATABASE_URL on vercel-preview.",
+      "In the Vercel project, change Preview DATABASE_URL and DATABASE_URL_UNPOOLED from Sensitive to Encrypted so this token can read them. Or add GitHub environment secret PREVIEW_DATABASE_URL_UNPOOLED on vercel-preview, set to the testing database's direct Neon URL. Then re-run this workflow.",
     );
     return 1;
   }

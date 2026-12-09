@@ -75,8 +75,13 @@ Enable it as follows:
 1. Configure Vercel Preview variables with a **testing** Neon database, private
    Blob store, auth secret, and bootstrap token hash. The preview workflow
    runs `suiteleaf-node migrate-cloud` against that database before it
-   deploys. Do not inherit production database or storage credentials. Avoid a
-   production `SUITELEAF_PUBLIC_URL` override in Preview.
+   deploys. `vercel pull` cannot read Sensitive variables: it writes
+   `[SENSITIVE]` instead of the URL. Make Preview `DATABASE_URL` and
+   `DATABASE_URL_UNPOOLED` Encrypted rather than Sensitive, or store the
+   testing database's direct Neon URL as the GitHub environment secret
+   `PREVIEW_DATABASE_URL_UNPOOLED` on `vercel-preview`. Do not inherit
+   production database or storage credentials. Avoid a production
+   `SUITELEAF_PUBLIC_URL` override in Preview.
 2. Keep the GitHub environment `vercel-preview` with required reviewers. Review
    the exact PR revision before approving the job: it builds that revision and
    deploys it with environment credentials. Fork pull requests do not receive
