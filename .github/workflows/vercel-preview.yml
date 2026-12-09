@@ -56,7 +56,7 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID || vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID || vars.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx --yes vercel@65.12.1 pull --yes --environment=preview
+        run: npx --yes vercel@65.12.1 pull --yes --environment=preview --git-branch="${{ github.event.pull_request.head.ref }}"
       - name: Restore and save the image layer cache
         if: steps.changes.outputs.cloud == 'true'
         uses: docker/build-push-action@v6

@@ -79,7 +79,9 @@ Enable it as follows:
    `[SENSITIVE]` instead of the URL. Make Preview `DATABASE_URL` and
    `DATABASE_URL_UNPOOLED` Encrypted rather than Sensitive, or store the
    testing database's direct Neon URL as the GitHub environment secret
-   `PREVIEW_DATABASE_URL_UNPOOLED` on `vercel-preview`. Do not inherit
+   `PREVIEW_DATABASE_URL_UNPOOLED` on `vercel-preview`. The workflow pulls
+   the PR branch's Preview variables, because a branch override replaces the
+   generic Preview database. Do not inherit
    production database or storage credentials. Avoid a production
    `SUITELEAF_PUBLIC_URL` override in Preview.
 2. Keep the GitHub environment `vercel-preview` with required reviewers. Review
