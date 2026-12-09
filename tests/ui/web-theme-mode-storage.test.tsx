@@ -294,8 +294,10 @@ describe("app mode", () => {
     expect((await resolveMode()).mode).toEqual({ kind: "single" });
   });
 
-  it("opens the cluster a restored sign-in belongs to", async () => {
-    vi.stubGlobal("fetch", () => info({ name: "static host" }));
+  it("opens the cluster a restored sign-in belongs to when that server answers", async () => {
+    vi.stubGlobal("fetch", (url: string) =>
+      info(String(url).startsWith("https://n.example") ? node : { name: "static host" }),
+    );
     localStorage.setItem(
       "suiteleaf:node-session",
       JSON.stringify({
@@ -309,6 +311,20 @@ describe("app mode", () => {
       kind: "cluster",
       serverUrl: "https://n.example",
     });
+  });
+
+  it("stays local when a stored sign-in's server does not answer", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    localStorage.setItem(
+      "suiteleaf:node-session",
+      JSON.stringify({
+        url: "https://n.example",
+        token: "t",
+        user: { id: "u", name: "Ann" },
+      }),
+    );
+    const { resolveMode } = await import("../../apps/web/src/mode");
+    expect((await resolveMode()).mode).toEqual({ kind: "single" });
   });
 
   it("saves a new mode and reloads, or hands it to the desktop app", async () => {

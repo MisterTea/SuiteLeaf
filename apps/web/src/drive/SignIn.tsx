@@ -71,12 +71,9 @@ export function SignInScreen({
   }));
 
   useEffect(() => {
-    const passwordOnly: AuthProviders = {
-      providers: [],
-      emailAndPassword: true,
-      username: true,
-    };
-    loadProviders(serverUrl).then(setAvailable).catch(() => setAvailable(passwordOnly));
+    loadProviders(serverUrl)
+      .then(setAvailable)
+      .catch((e) => setError(message(e)));
   }, [serverUrl]);
 
   const field = (key: keyof typeof form) => ({

@@ -108,16 +108,23 @@ export async function resolveMode(): Promise<ResolvedMode> {
   }
   const parsed = appModeSchema.safeParse(saved);
   const savedMode = parsed.success ? parsed.data : { kind: "single" as const };
-  // A stored sign-in is the cluster the window should open, even when a
-  // disconnect cleared the saved mode before the session was put back.
+  // A stored sign-in opens its cluster when that server answers, including
+  // after a disconnect cleared the saved mode and the session was put back.
+  // A server that does not answer leaves the session in place and stays local.
   const session = getSession();
-  const mode =
+  if (
     session &&
-    !(savedMode.kind === "cluster" && savedMode.serverUrl === session.url)
-      ? { kind: "cluster" as const, serverUrl: session.url }
-      : savedMode;
+    !(savedMode.kind === "cluster" && savedMode.serverUrl === session.url) &&
+    isClusterNode(await nodeInfo(session.url, 3000))
+  ) {
+    return {
+      mode: { kind: "cluster", serverUrl: session.url },
+      locked: false,
+      demo: false,
+    };
+  }
   return {
-    mode,
+    mode: savedMode,
     locked: false,
     demo: false,
   };

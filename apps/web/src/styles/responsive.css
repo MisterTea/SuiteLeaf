@@ -288,9 +288,9 @@
   .workspace-header.toolbar-hosted .title-top-row {
     display: contents;
   }
-  /* The title lives in the editor toolbar on a phone. Leaving the input in
-     the header row pushes the menu down. */
-  .workspace-header.toolbar-hosted .title-top-row > input {
+  /* The title lives in the editor toolbar on a phone. The header input
+     would occupy a row above the menu on every editor. */
+  .workspace-header .title-top-row > input {
     display: none;
   }
   .workspace-header .title-top-row {
