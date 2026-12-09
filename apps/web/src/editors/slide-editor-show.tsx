@@ -24,6 +24,13 @@ import {
   shownSlideIndex,
   startOfShow,
 } from "./slide-fade-in";
+import {
+  fullscreenExitEndsShow,
+  orientationFlipped,
+  safeExitFullscreen,
+  safeRequestFullscreen,
+  slideshowFullscreenEnabled,
+} from "./slide-show-fullscreen";
 import type { SlideFaceHooks } from "./slide-surface";
 import type { MarpDraft } from "./slide-marp-textarea";
 import type { SlidesEditorState } from "./slide-editor-state";
@@ -87,14 +94,16 @@ export function useShowControls(
     setFrozenElapsedMs(0);
     setPresenting(true);
     // Browsers only allow fullscreen from inside the click or key press.
+    // Android WebView's fullscreen view crashes when the phone rotates.
     const root = document.documentElement;
-    if (fullscreen && document.fullscreenElement) showFullscreenRef.current = true;
-    else if (fullscreen && root.requestFullscreen) {
+    const allowFullscreen = fullscreen && slideshowFullscreenEnabled();
+    if (!allowFullscreen) showFullscreenRef.current = false;
+    else if (document.fullscreenElement) showFullscreenRef.current = true;
+    else if (root.requestFullscreen) {
       showFullscreenRef.current = true;
-      root.requestFullscreen().then(
+      void safeRequestFullscreen(root).then(
         () => {
-          if (!showFullscreenRef.current)
-            document.exitFullscreen().catch(() => {});
+          if (!showFullscreenRef.current) safeExitFullscreen();
         },
         () => {
           showFullscreenRef.current = false;
@@ -122,16 +131,24 @@ export function useShowControls(
     const controller = new AbortController();
     videoAbort.current = controller;
     // Fullscreen has to start in this click. The download modal may outlive the gesture.
-    if (fullscreen && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+    if (
+      fullscreen &&
+      slideshowFullscreenEnabled() &&
+      !document.fullscreenElement &&
+      document.documentElement.requestFullscreen
+    ) {
       showFullscreenRef.current = true;
-      void document.documentElement.requestFullscreen().catch(() => {
-        showFullscreenRef.current = false;
-      });
+      void safeRequestFullscreen(document.documentElement).then(
+        () => undefined,
+        () => {
+          showFullscreenRef.current = false;
+        },
+      );
     }
     const leaveFullscreen = () => {
       if (!showFullscreenRef.current) return;
       showFullscreenRef.current = false;
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      if (document.fullscreenElement) safeExitFullscreen();
     };
     const run = async () => {
       let failed: string[] = [];
@@ -263,7 +280,7 @@ export function useShowControls(
     setStartNotice("");
     if (showFullscreenRef.current) {
       showFullscreenRef.current = false;
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      if (document.fullscreenElement) safeExitFullscreen();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor state's refs and setters are stable
   }, [file.title, casting.stopCast]);
@@ -313,6 +330,8 @@ export function useShowPlayback(
     showStartedAt, frozenElapsedMs, showMotion, setShowMotion, reducedMotion, recording,
     recorderRef, audiencePopup, moveShowRef,
   } = state;
+  const viewportRef = useRef({ width: 0, height: 0 });
+  const orientationAtRef = useRef(0);
 
   useEffect(() => {
     const slide = deckRef.current.slides[deckRef.current.slideOrder[presentSlideIndex]];
@@ -405,18 +424,39 @@ export function useShowPlayback(
       setControlsVisible(true);
       scheduleHide();
     };
+    orientationAtRef.current = 0;
+    viewportRef.current = { width: window.innerWidth, height: window.innerHeight };
+    const markResize = () => {
+      const next = { width: window.innerWidth, height: window.innerHeight };
+      if (orientationFlipped(viewportRef.current, next)) orientationAtRef.current = performance.now();
+      viewportRef.current = next;
+    };
+    const markOrientation = () => {
+      orientationAtRef.current = performance.now();
+    };
     const onFullscreenChange = () => {
       // The browser can consume Escape before it reaches the slideshow's key handler.
-      if (!document.fullscreenElement && showFullscreenRef.current) endShow();
+      // Rotating the phone also drops fullscreen. That is a resize, not Escape,
+      // and calling exitFullscreen while the WebView is rotating crashes it.
+      if (document.fullscreenElement || !showFullscreenRef.current) return;
+      if (!fullscreenExitEndsShow({ now: performance.now(), orientationAt: orientationAtRef.current })) {
+        showFullscreenRef.current = false;
+        return;
+      }
+      endShow();
     };
     scheduleHide();
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("resize", markResize);
+    window.addEventListener("orientationchange", markOrientation);
     document.addEventListener("fullscreenchange", onFullscreenChange);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("resize", markResize);
+      window.removeEventListener("orientationchange", markOrientation);
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     };
@@ -429,7 +469,7 @@ export function useShowPlayback(
     return () => {
       if (showFullscreenRef.current && document.fullscreenElement) {
         showFullscreenRef.current = false;
-        document.exitFullscreen().catch(() => {});
+        safeExitFullscreen();
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor state's refs and setters are stable

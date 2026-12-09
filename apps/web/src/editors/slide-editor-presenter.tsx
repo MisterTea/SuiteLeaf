@@ -1,7 +1,7 @@
 import { marpAudienceDocument, marpFragmentStep, showBuildIds } from "./slide-marp-fragments";
 import { ArrowLeft, ArrowRight, Monitor, Pause, Play, StickyNote, Video, X } from "lucide-react";
 import { useSlideMobileSwipe } from "./slide-mobile-swipe";
-import { useState } from "react";
+import { useLayoutEffect, useState, type RefObject } from "react";
 import { filename, type SlideFile } from "@suiteleaf/core";
 import { exportBinary } from "../storage";
 import { FeedbackButton } from "../feedback/FeedbackButton";
@@ -15,6 +15,35 @@ import { SlideStill } from "./slide-surface";
 import type { MarpPages } from "./slide-marp-backdrop";
 import type { SlidesEditorState } from "./slide-editor-state";
 import type { ShowControls, ShowPlayback } from "./slide-editor-show";
+import { safeExitFullscreen, showSlideCssWidth } from "./slide-show-fullscreen";
+
+/** Fit the slide to the overlay's box whenever the phone rotates or the window resizes. */
+function useShowViewport(overlayRef: RefObject<HTMLDivElement | null>, notes: boolean) {
+  const [frame, setFrame] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const node = overlayRef.current;
+    if (!node) return;
+    const measure = () => {
+      const style = getComputedStyle(node);
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      const width = Math.round(Math.max(0, node.clientWidth - padX));
+      const height = Math.round(Math.max(0, node.clientHeight - padY));
+      setFrame((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(node);
+    window.addEventListener("resize", measure);
+    window.addEventListener("orientationchange", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("orientationchange", measure);
+    };
+  }, [overlayRef, notes]);
+  return frame;
+}
 
 /** The slideshow over the whole screen, with speaker notes and its controls. */
 export function SlideShowOverlay({
@@ -40,6 +69,7 @@ export function SlideShowOverlay({
     recorderRef,
   } = state;
   const { overlayRef, controlsVisible, controlsHoveredRef, endShow, showFullscreenRef } = controls;
+  const frameSize = useShowViewport(overlayRef, showSpeakerNotes);
   useSlideMobileSwipe(overlayRef, (direction) => {
     moveShowRef.current(direction === 1 ? "next" : "prev");
   }, true);
@@ -73,9 +103,13 @@ export function SlideShowOverlay({
           backgroundColor: slideBackground(deck, presentSlide),
           ["--deck-motion" as string]: `${transitionMs(presentSlide?.transition, reducedMotion)}ms`,
           aspectRatio: `${deck.width || 960} / ${deck.height || 540}`,
-          width: showSpeakerNotes
-            ? `min(62vw, calc((100vh - 112px) * ${deck.width || 960} / ${deck.height || 540}))`
-            : `min(100vw, calc(100vh * ${deck.width || 960} / ${deck.height || 540}))`,
+          width: showSlideCssWidth({
+            availWidth: frameSize.width,
+            availHeight: frameSize.height,
+            deckWidth: deck.width || 960,
+            deckHeight: deck.height || 540,
+            notes: showSpeakerNotes,
+          }),
         }}
         onClick={() => {
           window.getSelection()?.removeAllRanges();
@@ -251,7 +285,7 @@ export function SlideShowOverlay({
                 showFullscreenRef.current = wasFullscreen && !!document.fullscreenElement;
                 setAudienceError("Could not open the audience screen. Allow pop-ups for SuiteLeaf and try again.");
               } else if (wasFullscreen && document.fullscreenElement) {
-                void document.exitFullscreen().catch(() => {});
+                safeExitFullscreen();
               }
             } catch {
               showFullscreenRef.current = wasFullscreen && !!document.fullscreenElement;

@@ -284,6 +284,71 @@ describe("the slideshow", () => {
     }
   });
 
+  it("keeps presenting when rotation drops fullscreen, and still leaves on Escape", async () => {
+    const root = document.documentElement;
+    let full: Element | null = null;
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => full });
+    const exit = vi.fn(async () => {
+      full = null;
+    });
+    Object.assign(document, { exitFullscreen: exit });
+    root.requestFullscreen = vi.fn(async () => {
+      full = root;
+    });
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    try {
+      const editor = threeSlides();
+      act(() => editor.actions().present!());
+      await act(async () => {});
+      expect(counter()).toBe("Slide 1 of 3");
+      act(() => {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: Math.max(height, 900) });
+        Object.defineProperty(window, "innerHeight", { configurable: true, value: Math.min(width, 400) });
+        window.dispatchEvent(new Event("resize"));
+        window.dispatchEvent(new Event("orientationchange"));
+        full = null;
+        document.dispatchEvent(new Event("fullscreenchange"));
+      });
+      expect(screen.getByRole("dialog", { name: "Slideshow" })).toBeTruthy();
+      expect(counter()).toBe("Slide 1 of 3");
+      expect(exit).not.toHaveBeenCalled();
+      press("ArrowRight");
+      expect(counter()).toBe("Slide 2 of 3");
+      press("Escape");
+      expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+      delete (document as { fullscreenElement?: unknown }).fullscreenElement;
+      delete (document as { exitFullscreen?: unknown }).exitFullscreen;
+      delete (root as { requestFullscreen?: unknown }).requestFullscreen;
+    }
+  });
+
+  it("presents in the Android WebView without requesting fullscreen", async () => {
+    const root = document.documentElement;
+    const ua = navigator.userAgent;
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (Linux; Android 17; SM-S947U1 Build/CP2A.260605.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/158.0.8127.92 Mobile Safari/537.36",
+    });
+    root.requestFullscreen = vi.fn(async () => undefined);
+    try {
+      const editor = threeSlides();
+      act(() => editor.actions().present!());
+      await act(async () => {});
+      expect(counter()).toBe("Slide 1 of 3");
+      expect(root.requestFullscreen).not.toHaveBeenCalled();
+      press("Escape");
+      expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, "userAgent", { configurable: true, value: ua });
+      delete (root as { requestFullscreen?: unknown }).requestFullscreen;
+    }
+  });
+
   it("records the show to a video and saves it when stopped or when the show ends", async () => {
     const context = {
       canvas: { width: 960, height: 540 },
