@@ -99,7 +99,7 @@ export function useShowControls(
     const allowFullscreen = fullscreen && slideshowFullscreenEnabled();
     if (!allowFullscreen) showFullscreenRef.current = false;
     else if (document.fullscreenElement) showFullscreenRef.current = true;
-    else if (root.requestFullscreen) {
+    else {
       showFullscreenRef.current = true;
       void safeRequestFullscreen(root).then(
         () => {
@@ -131,12 +131,7 @@ export function useShowControls(
     const controller = new AbortController();
     videoAbort.current = controller;
     // Fullscreen has to start in this click. The download modal may outlive the gesture.
-    if (
-      fullscreen &&
-      slideshowFullscreenEnabled() &&
-      !document.fullscreenElement &&
-      document.documentElement.requestFullscreen
-    ) {
+    if (fullscreen && slideshowFullscreenEnabled() && !document.fullscreenElement) {
       showFullscreenRef.current = true;
       void safeRequestFullscreen(document.documentElement).then(
         () => undefined,
