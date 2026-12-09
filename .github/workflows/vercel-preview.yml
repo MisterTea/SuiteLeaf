@@ -74,10 +74,7 @@ jobs:
       - name: Migrate the preview database
         if: steps.changes.outputs.cloud == 'true'
         run: |
-          node scripts/preview-migrate-env.mjs .vercel/.env.preview.local /tmp/suiteleaf-migrate.env
-          docker run --rm --env-file /tmp/suiteleaf-migrate.env \
-            --entrypoint suiteleaf-node suiteleaf-vercel:preview migrate-cloud
-          rm -f /tmp/suiteleaf-migrate.env
+          node scripts/preview-migrate-env.mjs .vercel/.env.preview.local
       - name: Build on GitHub and deploy the preview
         if: steps.changes.outputs.cloud == 'true'
         env:
