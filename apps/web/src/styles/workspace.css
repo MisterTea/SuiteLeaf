@@ -185,6 +185,10 @@
   padding: 3px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+.file-menu::-webkit-scrollbar {
+  display: none;
 }
 .file-menu > * {
   flex-shrink: 0;
@@ -501,10 +505,14 @@
   gap: 2px;
   border-radius: 24px;
   flex-wrap: nowrap;
+  scrollbar-width: none;
   /* A nowrap toolbar must shrink with the window. Otherwise it widens the
      page, and menus open past the edge of a phone screen. */
   min-width: 0;
   max-width: 100%;
+}
+.toolbar::-webkit-scrollbar {
+  display: none;
 }
 .toolbar > .toolbar-edits:not(.docs-toolbar-tools),
 .toolbar > .tool,

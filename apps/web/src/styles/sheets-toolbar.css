@@ -207,6 +207,10 @@
   flex-shrink: 0;
   min-width: 0;
   max-width: 100%;
+  scrollbar-width: none;
+}
+.sheets-toolbar::-webkit-scrollbar {
+  display: none;
 }
 .sheets-format-toolbar {
   margin-top: 0;

@@ -54,6 +54,7 @@
     "jszip": "^3.10.1",
     "localforage": "^1.10.0",
     "lucide-react": "^0.468.0",
+    "mediabunny": "^1.66.5",
     "mermaid": "^11.17.2",
     "nspell": "^2.1.5",
     "papaparse": "^5.5.0",

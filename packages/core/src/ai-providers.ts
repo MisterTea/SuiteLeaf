@@ -48,7 +48,7 @@ export const DEFAULT_PROVIDER_MODELS: Record<AiProvider, string> = {
   lmstudio: "gemma-4-e4b",
   claude: "claude-haiku-4-5-20251001",
   openai: "gpt-4o-mini",
-  gemini: "gemini-2.5-flash-preview-05-20",
+  gemini: "gemini-4-hydrogen",
   copilot: "openai/gpt-4o-mini",
   pi: "gemma-4-e4b",
 };
@@ -59,6 +59,8 @@ export const PROVIDER_MODELS: Record<
 > = {
   claude: [
     { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5" },
+    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
+    { id: "claude-opus-4-6", label: "Claude Opus 4.6" },
     { id: "claude-sonnet-4-20250514", label: "Claude Sonnet 4" },
     { id: "claude-opus-4-20250514", label: "Claude Opus 4" },
   ],
@@ -68,10 +70,15 @@ export const PROVIDER_MODELS: Record<
     { id: "gpt-4.1-nano", label: "GPT-4.1 Nano" },
     { id: "gpt-4.1-mini", label: "GPT-4.1 Mini" },
     { id: "gpt-4.1", label: "GPT-4.1" },
+    { id: "gpt-5-mini", label: "GPT-5 Mini" },
+    { id: "gpt-5", label: "GPT-5" },
   ],
   gemini: [
-    { id: "gemini-2.5-flash-preview-05-20", label: "Gemini 2.5 Flash" },
-    { id: "gemini-2.5-pro-preview-05-06", label: "Gemini 2.5 Pro" },
+    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
+    { id: "gemini-4-neon", label: "Gemini 4 Neon" },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon" },
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+    { id: "gemini-flash-latest", label: "Gemini Flash Latest" },
   ],
   copilot: [
     { id: "openai/gpt-4o-mini", label: "GPT-4o Mini (Low)" },
@@ -86,6 +93,23 @@ export const PROVIDER_MODELS: Record<
     { id: "gemma-4-26b", label: "Gemma 4 26B" },
   ],
 };
+
+const RETIRED_GEMINI_MODEL_ALIASES: Record<string, string> = {
+  "gemini-2.5-flash-preview-05-20": "gemini-4-hydrogen",
+  "gemini-2.5-flash": "gemini-4-hydrogen",
+  "gemini-2.5-pro-preview-05-06": "gemini-4-neon",
+  "gemini-4-argon": "gemini-4-carbon",
+};
+
+/** Normalize a stored provider model ID, migrating retired preview IDs to their GA replacements. */
+export function normalizeProviderModel(provider: AiProvider, model: string): string {
+  const trimmed = model.trim();
+  if (!trimmed) return DEFAULT_PROVIDER_MODELS[provider];
+  if (provider === "gemini" && trimmed in RETIRED_GEMINI_MODEL_ALIASES) {
+    return RETIRED_GEMINI_MODEL_ALIASES[trimmed];
+  }
+  return trimmed;
+}
 
 export function isAiProvider(value: unknown): value is AiProvider {
   return (
@@ -409,6 +433,23 @@ export interface ProviderConnectionResult {
   message: string;
 }
 
+async function readApiErrorMessage(res: Response): Promise<string> {
+  try {
+    const raw = await res.text();
+    if (!raw.trim()) return "";
+    try {
+      const parsed = JSON.parse(raw) as { error?: { message?: string }; message?: string };
+      const msg = parsed?.error?.message || parsed?.message;
+      if (typeof msg === "string" && msg.trim()) return msg.trim().slice(0, 200);
+    } catch {
+      // Fall back to raw text.
+    }
+    return raw.trim().slice(0, 200);
+  } catch {
+    return "";
+  }
+}
+
 /** Test connectivity to any configured provider (auto-pulling missing Ollama / LM Studio models). */
 export async function testProviderConnection(
   config: ProviderConnectionConfig,
@@ -480,7 +521,13 @@ export async function testProviderConnection(
           messages: [{ role: "user", content: "Say hi" }],
         }),
       });
-      if (!res.ok) return { ok: false, message: `Anthropic returned HTTP ${res.status}.` };
+      if (!res.ok) {
+        const detail = await readApiErrorMessage(res);
+        return {
+          ok: false,
+          message: detail || `Anthropic returned HTTP ${res.status}.`,
+        };
+      }
       return { ok: true, message: "Connected!" };
     }
 
@@ -496,7 +543,13 @@ export async function testProviderConnection(
           }),
         },
       );
-      if (!res.ok) return { ok: false, message: `Gemini returned HTTP ${res.status}.` };
+      if (!res.ok) {
+        const detail = await readApiErrorMessage(res);
+        return {
+          ok: false,
+          message: detail || `Gemini returned HTTP ${res.status}.`,
+        };
+      }
       return { ok: true, message: "Connected!" };
     }
 
@@ -518,7 +571,13 @@ export async function testProviderConnection(
         messages: [{ role: "user", content: "Say hi" }],
       }),
     });
-    if (!res.ok) return { ok: false, message: `Provider returned HTTP ${res.status}.` };
+    if (!res.ok) {
+      const detail = await readApiErrorMessage(res);
+      return {
+        ok: false,
+        message: detail || `Provider returned HTTP ${res.status}.`,
+      };
+    }
     return { ok: true, message: "Connected!" };
   } catch (err) {
     return {

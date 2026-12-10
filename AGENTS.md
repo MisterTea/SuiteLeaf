@@ -44,6 +44,7 @@ SuiteLeaf/
 │       ├── src/ai-host.ts       # Local LLM runner via `node-llama-cpp` (GGUF models)
 │       └── src/auto-updater.ts  # In-app background update engine
 │   └── android/                 # Capacitor Android companion app & native plugin (Google Drive OAuth, AICore FULL)
+│       └── scripts/run-emulator.mjs # Build and launch the Android app with npm run run:android
 ├── packages/
 │   └── core/                    # Shared platform-agnostic library (web, desktop, scripts)
 │       ├── src/file-schema.ts   # Document formats (.sldoc, .slsheet, .slslides, .sldraw)

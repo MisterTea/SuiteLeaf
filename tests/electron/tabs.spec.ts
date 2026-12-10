@@ -57,11 +57,21 @@ test("clicking a document opens a tab and preserves the Files folder", async () 
     expect(await page.evaluate(() => location.hash)).toContain("localFolder=Projects");
     await editor.getByRole("button", { name: "Back to files" }).click();
     await expect(page.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Plan" })).toHaveCount(0);
     await expect(fileLink).toBeVisible();
+    await expect.poll(() =>
+      app.evaluate(({ webContents }) =>
+        webContents.getAllWebContents().some((contents) => contents.getURL().includes("#/file/")),
+      ),
+    ).toBe(false);
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
     expect(errors).toEqual([]);
     expect(output).not.toContain("suiteleaf-test: tab prompt");
 
+    const reopening = app.waitForEvent("window");
+    await fileLink.click();
+    await reopening;
+    await expect(page.getByRole("tab", { name: "Plan" })).toBeVisible();
     await page.getByRole("button", { name: "Close Plan" }).click();
     await expect(page.getByRole("tab", { name: "Plan" })).toHaveCount(0);
     await expect(fileLink).toBeVisible();

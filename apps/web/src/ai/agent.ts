@@ -212,13 +212,16 @@ class AgentSession {
 
   constructor() {
     this.watchModel();
-    onAiPreferencesChanged(() => this.watchModel());
-    onAiRuntimeChanged(() => this.watchModel());
+    onAiPreferencesChanged(() => this.watchModel(true));
+    onAiRuntimeChanged(() => this.watchModel(true));
   }
 
   /** Follow whichever model the current settings point at. */
-  private watchModel() {
+  private watchModel(invalidateAgent = false) {
     this.unwatch?.();
+    if (invalidateAgent && this.state !== "working" && this.state !== "loading") {
+      this.agent = undefined;
+    }
     const model = localModel();
     this.model = model.status();
     this.unwatch = model.onStatus((status) => {
@@ -394,6 +397,15 @@ class AgentSession {
       if (last) delete last.streaming;
       const message = event.message;
       if (message.stopReason === "error") this.items.push({ kind: "error", text: message.errorMessage ?? "The model failed." });
+      if (usesPiProviderStream()) {
+        this.metrics.requests++;
+        const usage = (message as { usage?: { input?: number; output?: number; cacheRead?: number } }).usage;
+        if (usage) {
+          this.metrics.promptTokens += usage.input ?? 0;
+          this.metrics.outputTokens += usage.output ?? 0;
+          this.metrics.cachedTokens += usage.cacheRead ?? 0;
+        }
+      }
       this.metrics.stopReason = message.stopReason;
     } else if (event.type === "tool_execution_start") {
       this.runningTool = { id: event.toolCallId, name: event.toolName };

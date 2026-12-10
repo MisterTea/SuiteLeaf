@@ -108,8 +108,8 @@ describe("redrawing a slide picture", () => {
       const pages = { pages: [page, page], dispose: () => {} };
       const marp: Presentation = { ...deck, marp: true };
       const view = render(<SlideStill deck={marp} slide={next} index={1} pages={pages} lazy />);
-      const surface = view.container.querySelector(".slide-surface") as HTMLElement;
-      expect(Number(surface.style.getPropertyValue("--slide-fit"))).toBeCloseTo(3175.2 / 960, 4);
+      const stillHolder = view.container.querySelector(".slide-still") as HTMLElement;
+      expect(Number(stillHolder.style.getPropertyValue("--slide-fit"))).toBeCloseTo(3175.2 / 960, 4);
       expect(intersectCb).toBeDefined();
       intersectCb?.([{ isIntersecting: true }]);
       view.unmount();

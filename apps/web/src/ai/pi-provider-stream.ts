@@ -31,7 +31,7 @@ export function piProviderModelDescriptor(prefs: AiPreferences): Model<KnownApi>
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     reasoning: false,
     contextWindow: 128_000,
-    maxTokens: 4096,
+    maxTokens: 8192,
   };
 
   switch (prefs.provider) {

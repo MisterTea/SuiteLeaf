@@ -33,6 +33,7 @@ import {
 } from "./slide-show-fullscreen";
 import type { SlideFaceHooks } from "./slide-surface";
 import type { MarpDraft } from "./slide-marp-textarea";
+import type { DeckHistoryApi } from "./slide-editor-history";
 import type { SlidesEditorState } from "./slide-editor-state";
 
 /** Starting, stepping, and ending the slideshow. */
@@ -44,19 +45,24 @@ export function useShowControls(
     marpPages,
     driveItemId,
     onError,
+    applySelection,
   }: {
     file: SlideFile;
     marpDraft: RefObject<MarpDraft | null>;
     marpPages?: MarpPages | null;
     driveItemId?: string;
     onError: (message: string) => void;
+    applySelection: DeckHistoryApi["applySelection"];
   },
 ) {
   const {
-    deckRef, showCursorRef, setShowCursor, setShowSpeakerNotes, setBlankScreen, setShowStartedAt,
+    deckRef, activeRef, anchorRef, masterViewRef, returnSlideRef, presentingRef,
+    showCursorRef, setShowCursor, setShowSpeakerNotes, setBlankScreen, setShowStartedAt,
     setClock, setTimerPaused, setFrozenElapsedMs, setPresenting, moveShowRef, recorderRef,
     setRecording,
   } = state;
+  const applySelectionRef = useRef(applySelection);
+  applySelectionRef.current = applySelection;
 
   const [controlsVisible, setControlsVisible] = useState(true);
   const [videoGate, setVideoGate] = useState<VideoGateState | null>(null);
@@ -270,6 +276,17 @@ export function useShowControls(
         if (!bytes.length) return;
         await exportBinary(filename(file.title, "webm"), bytes, blob.type || "video/webm");
       });
+    }
+    if (presentingRef.current) {
+      const landedId = deckRef.current.slideOrder[showCursorRef.current.slideIndex];
+      if (landedId) {
+        if (masterViewRef.current) {
+          returnSlideRef.current = landedId;
+        } else if (landedId !== activeRef.current) {
+          anchorRef.current = landedId;
+          applySelectionRef.current(landedId, [landedId], null);
+        }
+      }
     }
     setPresenting(false);
     setStartNotice("");

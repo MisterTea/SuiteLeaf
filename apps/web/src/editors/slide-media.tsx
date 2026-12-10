@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { isSlmediaUri, type SlideElement } from "@suiteleaf/core";
 import { mediaBlobStore } from "../media-blob-store";
+import { startSlideVideo } from "./slide-video-playback";
 
 const CONTROLS_AUTO_HIDE_MS = 3000;
 
@@ -107,6 +108,8 @@ export function SlideMediaControls({ element }: { element: SlideElement }) {
   const [loadingVideo, setLoadingVideo] = useState(false);
   const [videoError, setVideoError] = useState("");
   const playWhenReady = useRef(false);
+  const videoAttempt = useRef<AbortController>(undefined);
+  const fallbackUrl = useRef<string>(undefined);
   const src = lazyVideo ? loadedSrc : immediateSrc;
   const poster = usePlayableUrl(element.poster);
   const name = element.alt?.trim() || (video ? "Video" : "Audio");
@@ -129,13 +132,47 @@ export function SlideMediaControls({ element }: { element: SlideElement }) {
 
   useEffect(() => clearHideTimer, [clearHideTimer]);
 
+  useEffect(() => () => {
+    videoAttempt.current?.abort();
+    if (fallbackUrl.current) URL.revokeObjectURL(fallbackUrl.current);
+    fallbackUrl.current = undefined;
+  }, [element.src]);
+
+  const playVideo = useCallback(async (media: HTMLVideoElement) => {
+    videoAttempt.current?.abort();
+    const attempt = new AbortController();
+    videoAttempt.current = attempt;
+    setVideoError("");
+    try {
+      if (fallbackUrl.current) {
+        await media.play();
+        return;
+      }
+      const converted = await startSlideVideo(media, attempt.signal, () => setLoadingVideo(true));
+      if (!converted || attempt.signal.aborted) return;
+      fallbackUrl.current = URL.createObjectURL(converted);
+      media.src = fallbackUrl.current;
+      await media.play();
+    } catch (error) {
+      if (!attempt.signal.aborted) {
+        // WebView can require a fresh tap after replacing a video asynchronously.
+        if (!(fallbackUrl.current && error instanceof DOMException && error.name === "NotAllowedError")) {
+          setVideoError("This video could not be played.");
+        }
+        setControlsVisible(true);
+      }
+    } finally {
+      if (videoAttempt.current === attempt && !attempt.signal.aborted) setLoadingVideo(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!playWhenReady.current || !src) return;
     playWhenReady.current = false;
     const media = videoRef.current;
     if (!media) return;
-    void media.play().catch(() => setVideoError("This video could not be played."));
-  }, [src]);
+    void playVideo(media);
+  }, [src, playVideo]);
 
   if (!video) {
     return (
@@ -172,6 +209,7 @@ export function SlideMediaControls({ element }: { element: SlideElement }) {
     const media = videoRef.current;
     if (!media || !media.isConnected || loadingVideo) return;
     if (!media.paused && !media.ended) {
+      videoAttempt.current?.abort();
       media.pause();
       return;
     }
@@ -194,7 +232,7 @@ export function SlideMediaControls({ element }: { element: SlideElement }) {
         .finally(() => setLoadingVideo(false));
       return;
     }
-    void media.play().catch(() => setVideoError("This video could not be played."));
+    void playVideo(media);
   };
 
   const toggleTap = (event: MouseEvent<HTMLDivElement>) => {
@@ -237,7 +275,8 @@ export function SlideMediaControls({ element }: { element: SlideElement }) {
         aria-label={name}
         preload={src ? "auto" : "none"}
         playsInline
-        onPlay={() => {
+        onPlaying={() => {
+          if (playing) return;
           setPlaying(true);
           setControlsVisible(false);
           clearHideTimer();

@@ -141,6 +141,14 @@ test("slide text scales with the slide and controls hide until the mouse moves",
   });
   expect(Math.abs(ratio / (44 / 960) - 1)).toBeLessThan(0.02);
 
+  const surface = show.locator(".slide-still-live > .slide-surface");
+  const fittedSurface = await surface.elementHandle();
+  const fittedWidth = (await surface.boundingBox())!.width;
+  await page.keyboard.press("ArrowRight");
+  await expect(surface).toContainText("Second slide");
+  expect(await surface.evaluate((element, previous) => element === previous, fittedSurface)).toBe(true);
+  expect((await surface.boundingBox())!.width).toBeCloseTo(fittedWidth);
+
   const controls = show.locator(".presenter-controls");
   await expect(controls).toHaveClass(/hidden/, { timeout: 5000 });
   await page.mouse.move(300, 300);
@@ -199,4 +207,39 @@ test("text selection in presentation mode is disabled to prevent shadow text", a
     return notes ? window.getComputedStyle(notes).userSelect : null;
   });
   expect(notesUserSelect).toBe("text");
+});
+
+test("dragging the speaker notes split resizes notes and shrinks the slide canvas to fit", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop speaker notes split handle is hidden on mobile");
+  await twoSlideDeck(page);
+
+  const handle = page.getByRole("separator", { name: "Resize speaker notes" });
+  const canvas = page.locator(".slide-canvas");
+  const viewport = page.locator(".slide-stage-viewport");
+
+  const beforeCanvas = await canvas.boundingBox();
+  const beforeHandle = await handle.boundingBox();
+  expect(beforeCanvas).not.toBeNull();
+  expect(beforeHandle).not.toBeNull();
+
+  await page.mouse.move(beforeHandle!.x + beforeHandle!.width / 2, beforeHandle!.y + beforeHandle!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(beforeHandle!.x + beforeHandle!.width / 2, beforeHandle!.y - 200, { steps: 10 });
+  await page.mouse.up();
+
+  const afterCanvas = await canvas.boundingBox();
+  const afterHandle = await handle.boundingBox();
+  expect(afterCanvas).not.toBeNull();
+  expect(afterHandle).not.toBeNull();
+
+  expect(afterHandle!.y).toBeLessThan(beforeHandle!.y - 100);
+  expect(afterCanvas!.height).toBeLessThan(beforeCanvas!.height);
+  expect(afterCanvas!.width).toBeLessThan(beforeCanvas!.width);
+  expect(afterCanvas!.y + afterCanvas!.height).toBeLessThanOrEqual(afterHandle!.y + 1);
+
+  const overflow = await viewport.evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(overflow).toBeLessThanOrEqual(1);
 });

@@ -482,6 +482,7 @@ describe("file handlers", () => {
       fingerprint: string;
     };
     expect(kept.fingerprint).toBe(hash);
+    expect(win().webContents.sent).toContainEqual(["files:changed"]);
   });
 
   it("saves as a native file in the documents folder", async () => {

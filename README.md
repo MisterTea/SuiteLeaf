@@ -170,6 +170,8 @@ On macOS, use `/Applications/SuiteLeaf.app/Contents/MacOS/SuiteLeaf convert …`
 
 ## Development and checks
 
+Run `npm run run:android` to rebuild, install, and launch the debug app on an Android emulator. Set up the Android SDK (including Platform 35, Platform-Tools, and the Emulator), JDK 21, and an Android Virtual Device (AVD) in Android Studio. The command reuses the sole running emulator or starts the sole configured AVD. Use `npm run run:android -- --list` to list AVDs and `npm run run:android -- --avd <name>` to select one explicitly.
+
 ```sh
 npm run typecheck
 npm run lint

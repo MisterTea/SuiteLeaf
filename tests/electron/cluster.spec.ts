@@ -198,11 +198,17 @@ test("the desktop app works as a cluster client and can switch back", async () =
       await expect(tabStrip.getByRole("tab")).toHaveCount(2);
       await expect(budget).toBeVisible();
       await editor.getByRole("button", { name: "Back to files" }).click();
-      await expect(page.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+      const filesTabStrip = page.getByRole("tablist", { name: "Open documents" });
+      await expect(filesTabStrip.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+      await expect(filesTabStrip.getByRole("tab")).toHaveCount(1);
+      const reopeningEditor = app.waitForEvent("window");
       await budget.click();
-      await expect(tabStrip.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "false");
-      await expect(tabStrip.getByRole("tab")).toHaveCount(2);
-      await editor.getByLabel("File title").fill("Team budget 2027");
+      const reopened = await reopeningEditor;
+      await expect(reopened.locator(".save-status")).toHaveText("Saved to SuiteDrive", { timeout: 20000 });
+      const reopenedTabStrip = reopened.getByRole("tablist", { name: "Open documents" });
+      await expect(reopenedTabStrip.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "false");
+      await expect(reopenedTabStrip.getByRole("tab")).toHaveCount(2);
+      await reopened.getByLabel("File title").fill("Team budget 2027");
       const second = JSON.parse((await stored())!).token;
       await app.evaluate(({ Menu }) => {
         const server = Menu.getApplicationMenu()!.items.find(

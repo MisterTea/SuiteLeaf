@@ -4,6 +4,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.WebSettings;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -19,6 +20,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SuiteLeafAndroidPlugin.class);
         registerPlugin(AndroidUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
+
+        // Keep fitted slide text proportional when it scales below WebView's 8px defaults.
+        if (getBridge() != null) {
+            WebSettings webSettings = getBridge().getWebView().getSettings();
+            webSettings.setMinimumFontSize(1);
+            webSettings.setMinimumLogicalFontSize(1);
+        }
 
         // Reserve top status bar / display cutout and bottom navigation bar (Android 15+ edge-to-edge).
         applySystemBarTheme(getResources().getConfiguration());

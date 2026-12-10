@@ -64,13 +64,16 @@ test("leaves an unchanged native document without rewriting it", async () => {
     await editor.getByRole("button", { name: "Back to files" }).click();
     const filesTab = page.getByRole("tab", { name: "Files" });
     await expect(filesTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Unchanged notes" })).toHaveCount(0);
     expect(await readFile(path, "utf8")).toBe(original);
 
+    const reopeningEditor = app.waitForEvent("window");
     await notes.click();
-    await expect(editor.getByRole("tab", { name: "Unchanged notes" }))
+    const reopened = await reopeningEditor;
+    await expect(reopened.getByRole("tab", { name: "Unchanged notes" }))
       .toHaveAttribute("aria-selected", "true");
-    await editor.getByRole("textbox", { name: "Document content" }).fill("Keep this edit");
-    await editor.getByRole("button", { name: "Back to files" }).click();
+    await reopened.getByRole("textbox", { name: "Document content" }).fill("Keep this edit");
+    await reopened.getByRole("button", { name: "Back to files" }).click();
     await expect(filesTab).toHaveAttribute("aria-selected", "true");
     expect(JSON.stringify((await readNativeFile(path)).content)).toContain("Keep this edit");
   } finally {

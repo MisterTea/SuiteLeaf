@@ -231,6 +231,7 @@ SuiteLeaf enforces a strict test-driven quality standard (>90% unit test coverag
 | **Updating Office (DOCX/XLSX/PPTX) import/export** | `packages/core/src/docx-*`, `excel-*`, `pptx-*`, `apps/web/src/office-import.ts` |
 | **Improving font layout or metrics** | `scripts/fonts/`, `packages/core/src/office-fonts.ts`, `apps/web/src/fonts/` |
 | **Updating Desktop/Electron storage or window behavior** | `apps/desktop/src/main.ts`, `store.ts`, `preload.ts` |
+| **Building and launching the Android app on an emulator** | `npm run run:android`, `apps/android/scripts/run-emulator.mjs` |
 | **Adjusting AI assistant prompts, tools, or models** | `apps/web/src/ai/`, `services/ai/src/`, `packages/core/src/ai.ts` |
 | **Modifying cluster replication or node storage** | `crates/suitedb/src/`, `crates/suitedrive/src/`, `crates/suiteleaf-node/src/` |
 | **Adding or adjusting authentication providers** | `services/auth/src/options.ts`, `adapter.ts`, `server.ts` |

@@ -797,31 +797,39 @@ else {
     register("folders:list", () =>
       mode.kind === "single" ? store.folderPaths(documentsDirectory) : [],
     );
-    registerFolderSelection(register, store, documentsFolder, () => window!);
-    register("folders:create", async (parent, name) =>
-      relativeFolder(
+    registerFolderSelection(register, store, documentsFolder, () => window!, () => broadcast("files:changed"));
+    register("folders:create", async (parent, name) => {
+      const created = relativeFolder(
         await store.createFolder(documentsFolder(parent), folderName(name)),
-      ),
-    );
+      );
+      broadcast("files:changed");
+      return created;
+    });
     register("folders:rename", async (folder, name) => {
       const path = documentsFolder(folder);
       if (path === documentsDirectory)
         throw new Error("Choose a folder to rename.");
-      return relativeFolder(
+      const renamed = relativeFolder(
         await store.moveFolder(path, dirname(path), folderName(name)),
       );
+      broadcast("files:changed");
+      return renamed;
     });
     register("folders:move", async (folder, parent) => {
       const path = documentsFolder(folder);
       if (path === documentsDirectory)
         throw new Error("Choose a folder to move.");
-      return relativeFolder(
+      const moved = relativeFolder(
         await store.moveFolder(path, documentsFolder(parent)),
       );
+      broadcast("files:changed");
+      return moved;
     });
-    register("files:move", (id, folder) => {
+    register("files:move", async (id, folder) => {
       if (typeof id !== "string") throw new Error("Invalid file ID.");
-      return store.moveFile(id, documentsFolder(folder));
+      const moved = await store.moveFile(id, documentsFolder(folder));
+      broadcast("files:changed");
+      return moved;
     });
     register("files:list", () => store.list());
     register("files:reveal", async (id) => {
@@ -831,10 +839,12 @@ else {
         throw new Error("The saved file is missing or inaccessible.");
       shell.showItemInFolder(path);
     });
-    register("files:set-trashed", (ids, trashed) => {
+    register("files:set-trashed", async (ids, trashed) => {
       if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string") || typeof trashed !== "boolean")
         throw new Error("Invalid Trash request.");
-      return store.setTrashed(ids, trashed);
+      const updated = await store.setTrashed(ids, trashed);
+      broadcast("files:changed");
+      return updated;
     });
     register("files:lock-metadata", (id) => {
       if (typeof id !== "string") throw new Error("Invalid file ID.");
@@ -845,10 +855,16 @@ else {
       return store.get(id);
     });
     registerSlidePackageIpc(store, authorize);
-    register("files:save", (r) => store.save(checked(r)));
-    register("files:remove", (id) => {
+    register("files:save", async (r) => {
+      const saved = await store.save(checked(r));
+      broadcast("files:changed");
+      return saved;
+    });
+    register("files:remove", async (id) => {
       if (typeof id !== "string") throw new Error("Invalid file ID.");
-      return store.remove(id);
+      const removed = await store.remove(id);
+      broadcast("files:changed");
+      return removed;
     });
     register("files:open", openFile);
     register("files:save-as", async (input: FileRecord) => {
@@ -868,6 +884,7 @@ else {
           ? result.filePath
           : `${result.filePath}.${ext}`;
       const saved = await store.saveAs(r, path);
+      broadcast("files:changed");
       return saved;
     });
     register("files:export", async (name, text) => {

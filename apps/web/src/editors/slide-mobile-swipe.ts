@@ -21,7 +21,7 @@ export function useSlideMobileSwipe(
       if (press) { press = null; return; }
       if (!latest.current.enabled || !event.isPrimary || event.pointerType !== "touch" || window.innerWidth > 700) return;
       const target = event.target as Element;
-      if (target.closest("button, a, input, select, .slide-comment-mark, aside, .presenter-controls")) return;
+      if (target.closest("button, a, input, select, .slide-comment-mark, aside, .presenter-controls, .slide-video-controls, .slide-video-tap")) return;
       const elementId = target.closest<HTMLElement>("[data-element-id]")?.dataset.elementId;
       if (target.closest("textarea, [contenteditable=true]") &&
         (!elementId || latest.current.editingId === elementId ||

@@ -42,6 +42,7 @@ internal class SlideRangeSource private constructor(
             cacheDirectory: File,
             signal: CancellationSignal,
             activeStream: AtomicReference<InputStream?>,
+            requireZip: Boolean = true,
         ): SlideRangeSource? {
             var retained = false
             try {
@@ -50,22 +51,25 @@ internal class SlideRangeSource private constructor(
                     Os.lseek(descriptor.fileDescriptor, 0, OsConstants.SEEK_CUR)
                 }.isSuccess
                 if (seekable && candidate.size >= 0) {
-                    if (candidate.size !in 4..MAX_FILE_SIZE || !candidate.read(0, 4).contentEquals(zipHeader)) return null
+                    if (candidate.size > MAX_FILE_SIZE) return null
+                    if (requireZip && (candidate.size < 4 || !candidate.read(0, 4).contentEquals(zipHeader))) return null
                     retained = true
                     return candidate
                 }
 
                 // A streaming provider has to be read sequentially. Keep that transfer
-                // in Android and send individual ZIP entries to the WebView on demand.
+                // in Android and send chunks or ZIP entries to the WebView on demand.
                 descriptor.createInputStream().buffered().use { input ->
                     activeStream.set(input)
                     signal.throwIfCanceled()
-                    input.mark(4)
-                    val header = ByteArray(4)
-                    DataInputStream(input).readFully(header)
-                    if (!header.contentEquals(zipHeader)) return null
-                    input.reset()
-                    val snapshot = File.createTempFile("slide-reader-", ".zip", cacheDirectory)
+                    if (requireZip) {
+                        input.mark(4)
+                        val header = ByteArray(4)
+                        DataInputStream(input).readFully(header)
+                        if (!header.contentEquals(zipHeader)) return null
+                        input.reset()
+                    }
+                    val snapshot = File.createTempFile("slide-reader-", ".tmp", cacheDirectory)
                     try {
                         snapshot.outputStream().buffered().use { output ->
                             val buffer = ByteArray(64 * 1024)

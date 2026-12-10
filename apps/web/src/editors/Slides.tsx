@@ -257,7 +257,7 @@ export default function Slides({
   });
   const deckExports = useSlideExports(state, { file, marpDraft, driveItemId });
   const { printing, printSlides } = deckExports;
-  const showControls = useShowControls(state, { file, marpDraft, marpPages, driveItemId, onError });
+  const showControls = useShowControls(state, { file, marpDraft, marpPages, driveItemId, onError, applySelection });
   const { beginShow, endShow, videoGate } = showControls;
   useSlidesAgentHost(state, { file, commit, applySelection, beginShow, endShow, ...deckExports });
 

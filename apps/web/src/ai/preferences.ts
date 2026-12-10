@@ -5,6 +5,7 @@ import {
   DEFAULT_PI_SERVER_URL,
   DEFAULT_PROVIDER_MODELS,
   isAiProvider,
+  normalizeProviderModel,
   type AiProvider,
 } from "@suiteleaf/core/ai-providers";
 
@@ -117,10 +118,10 @@ function load(): AiPreferences {
     lmstudioModel: stored(LMSTUDIO_MODEL).trim() || DEFAULT_PROVIDER_MODELS.lmstudio,
     piServerUrl: stored(PI_URL).trim() || DEFAULT_PI_SERVER_URL,
     piModel: stored(PI_MODEL).trim() || DEFAULT_PROVIDER_MODELS.pi,
-    claudeModel: stored(CLAUDE_MODEL).trim() || DEFAULT_PROVIDER_MODELS.claude,
-    openaiModel: stored(OPENAI_MODEL).trim() || DEFAULT_PROVIDER_MODELS.openai,
-    geminiModel: stored(GEMINI_MODEL).trim() || DEFAULT_PROVIDER_MODELS.gemini,
-    copilotModel: stored(COPILOT_MODEL).trim() || DEFAULT_PROVIDER_MODELS.copilot,
+    claudeModel: normalizeProviderModel("claude", stored(CLAUDE_MODEL)),
+    openaiModel: normalizeProviderModel("openai", stored(OPENAI_MODEL)),
+    geminiModel: normalizeProviderModel("gemini", stored(GEMINI_MODEL)),
+    copilotModel: normalizeProviderModel("copilot", stored(COPILOT_MODEL)),
     claudeApiKey: stored(CLAUDE_KEY),
     openaiApiKey: stored(OPENAI_KEY),
     geminiApiKey: stored(GEMINI_KEY),

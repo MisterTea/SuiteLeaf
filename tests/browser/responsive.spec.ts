@@ -932,6 +932,15 @@ test.describe("Desktop & Mobile End-to-End Responsive Suite", () => {
 
     await assertNoHorizontalScroll(page, "Slides workspace");
 
+    const slidesToolbar = page.getByRole("toolbar", { name: "Slides toolbar" });
+    await expect(slidesToolbar).toBeVisible();
+    const toolbarScroll = await slidesToolbar.evaluate((el) => ({
+      scrollbar: getComputedStyle(el).scrollbarWidth,
+      overflowY: getComputedStyle(el).overflowY,
+    }));
+    expect(toolbarScroll.scrollbar).toBe("none");
+    expect(toolbarScroll.overflowY).toBe("hidden");
+
     const sidebar = page.locator(".slides-sidebar");
     await expect(sidebar).toBeVisible();
     const sidebarBox = (await sidebar.boundingBox())!;

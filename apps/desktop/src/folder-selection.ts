@@ -43,12 +43,14 @@ export function registerFolderSelection(
   store: FileStore,
   documentsFolder: (folder: unknown) => string,
   getWindow: () => BrowserWindow,
+  onChanged?: () => void,
 ) {
   register("folders:trash", async (folder) => {
     const { shell } = await import("electron");
     const path = documentsFolder(folder);
     if (path === documentsFolder("")) throw new Error("Choose a folder to trash.");
     await store.trashFolder(path, (path) => shell.trashItem(path));
+    onChanged?.();
   });
   register("folders:export-selection", async (folders, ids) => {
     const { dialog } = await import("electron");

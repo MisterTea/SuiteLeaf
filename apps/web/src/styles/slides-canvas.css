@@ -582,15 +582,20 @@
   transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease;
 }
 @media screen {
+  .slide-stage-viewport {
+    min-height: 0;
+    container-type: size;
+  }
+  .slide-stage-viewport > .slide-canvas {
+    max-width: min(960px, calc(max(0px, 100cqh - 2px) * var(--slide-aspect, 1.7777778)));
+    /* Zoom anchors use the new canvas dimensions as soon as they are committed. */
+    transition: box-shadow 0.22s ease;
+  }
   .slide-stage-viewport.is-zoomed > .slide-canvas {
     align-self: flex-start;
     width: calc(100% * var(--slide-editor-zoom));
     max-width: calc(960px * var(--slide-editor-zoom));
     margin-inline: auto;
-  }
-  .slide-stage-viewport > .slide-canvas {
-    /* Zoom anchors use the new canvas dimensions as soon as they are committed. */
-    transition: box-shadow 0.22s ease;
   }
   .slide-stage-viewport.is-zoomed .slide-canvas .slide-element:not(.selected):not(.marp-live) {
     touch-action: auto;

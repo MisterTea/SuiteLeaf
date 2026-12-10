@@ -58,3 +58,75 @@ it("opens a linked presentation by range, saves its image pack once, and keeps a
   expect(readDocumentUri).not.toHaveBeenCalled();
   await bridge.closeSlidePackage!(file.id, draft.slideSource!);
 });
+
+it("streams large non-ranged files and saves in 1 MB chunks without calling single-shot base64 APIs", async () => {
+  const file = createFile("slide", "Large deck") as SlideFile;
+  const image = Buffer.alloc(1200 * 1024, 42);
+  const slide = file.content.slides[file.content.slideOrder[0]];
+  slide.elements.push({
+    id: "big-image",
+    type: "image",
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 100,
+    src: `data:image/png;base64,${image.toString("base64")}`,
+  });
+  const archive = await packSlidePackageZip(file);
+  expect(archive.length).toBeGreaterThan(1024 * 1024);
+
+  const uri = "content://provider/large-deck";
+  const openDocumentRead = vi.fn(async () => ({
+    source: "doc-src",
+    size: archive.length,
+    uri,
+    name: "Large deck.slslides",
+    mimeType: "application/octet-stream",
+  }));
+  const readSlideRange = vi.fn(async ({ offset, length }: { offset: number; length: number }) => ({
+    base64: Buffer.from(archive.subarray(offset, offset + length)).toString("base64"),
+  }));
+  const closeSlideRead = vi.fn(async () => {});
+  const readDocumentUri = vi.fn(async () => { throw new Error("Should not call single-shot readDocumentUri"); });
+
+  const writtenChunks: Buffer[] = [];
+  const beginDocumentWrite = vi.fn(async () => ({ handle: "write-1" }));
+  const writeDocumentChunk = vi.fn(async ({ base64 }: { handle: string; base64: string }) => {
+    writtenChunks.push(Buffer.from(base64, "base64"));
+  });
+  const finishDocumentWrite = vi.fn(async () => ({ ok: true }));
+  const writeDocumentUri = vi.fn(async () => { throw new Error("Should not call single-shot writeDocumentUri"); });
+
+  const plugin = {
+    openDocument: vi.fn(async () => ({ uri, writable: true })),
+    openSlideRead: vi.fn(async () => ({})),
+    openDocumentRead,
+    readSlideRange,
+    closeSlideRead,
+    readDocumentUri,
+    beginDocumentWrite,
+    writeDocumentChunk,
+    finishDocumentWrite,
+    abortDocumentWrite: vi.fn(async () => {}),
+    writeDocumentUri,
+  } as unknown as SuiteLeafAndroidNativePlugin;
+
+  const bridge = createAndroidBridge(plugin, { dbName: `android-chunked-${crypto.randomUUID()}` });
+  const opened = (await bridge.open())!;
+  expect(openDocumentRead).toHaveBeenCalledTimes(1);
+  expect(closeSlideRead).toHaveBeenCalledWith({ source: "doc-src" });
+  expect(readDocumentUri).not.toHaveBeenCalled();
+  expect(readSlideRange.mock.calls.length).toBeGreaterThan(1);
+  expect(readSlideRange.mock.calls.every(([range]) => range.length <= 1024 * 1024)).toBe(true);
+
+  const edited = { ...opened, file: { ...opened.file, title: "Updated large deck" } };
+  await bridge.save(edited);
+  expect(beginDocumentWrite).toHaveBeenCalledTimes(1);
+  expect(writeDocumentChunk.mock.calls.length).toBeGreaterThan(1);
+  expect(writtenChunks.every((chunk) => chunk.length <= 1024 * 1024)).toBe(true);
+  expect(finishDocumentWrite).toHaveBeenCalledWith({ handle: "write-1", uri });
+  expect(writeDocumentUri).not.toHaveBeenCalled();
+
+  const savedFile = await parseFileBytes(Buffer.concat(writtenChunks), "slide");
+  expect(savedFile.title).toBe("Updated large deck");
+});

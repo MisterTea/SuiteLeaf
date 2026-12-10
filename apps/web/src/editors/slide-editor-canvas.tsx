@@ -1,5 +1,5 @@
 import type { SlideMatch } from "./slide-find";
-import { useContext, type ReactNode, type RefObject } from "react";
+import { useContext, useRef, useState, type ReactNode, type RefObject } from "react";
 import { EditorStatusTarget } from "../editor-status-target";
 import { useSlideCanvasFit, useSlideMobileTextZoom } from "./slide-mobile-text-zoom";
 import { slidePointScale, type Slide, type SlideElement, type SlideFile } from "@suiteleaf/core";
@@ -341,6 +341,31 @@ export function editorCanvasHooks(
   return canvasHooks;
 }
 
+const NOTES_HEIGHT_KEY = "suiteleaf.notesHeight";
+const DEFAULT_NOTES_HEIGHT = 72;
+const MIN_NOTES_HEIGHT = 40;
+const COLLAPSE_NOTES_HEIGHT = 20;
+const NOTES_DRAG_THRESHOLD = 4;
+
+function storedNotesHeight() {
+  try {
+    const value = Number(localStorage.getItem(NOTES_HEIGHT_KEY));
+    return Number.isFinite(value) && value >= MIN_NOTES_HEIGHT && value <= 600
+      ? Math.round(value)
+      : DEFAULT_NOTES_HEIGHT;
+  } catch {
+    return DEFAULT_NOTES_HEIGHT;
+  }
+}
+
+function saveNotesHeight(height: number) {
+  try {
+    localStorage.setItem(NOTES_HEIGHT_KEY, String(Math.round(height)));
+  } catch {
+    // The height still applies until the page closes.
+  }
+}
+
 /** The slide being edited, the markdown beside it, and its speaker notes. */
 export function SlideCanvasStage({
   state,
@@ -401,10 +426,34 @@ export function SlideCanvasStage({
     canvasMotion, snapGuide, marpWarnings, marpAreaRef, showNotes, setShowNotes,
   } = state;
   const statusTarget = useContext(EditorStatusTarget);
+  const [notesHeight, setNotesHeight] = useState(storedNotesHeight);
+  const notesHeightRef = useRef(notesHeight);
+  notesHeightRef.current = notesHeight;
+  const [draggingNotes, setDraggingNotes] = useState(false);
+  const notesDragRef = useRef<{
+    startY: number;
+    startHeight: number;
+    moved: boolean;
+    maxHeight: number;
+  } | null>(null);
+  const suppressNotesClickRef = useRef(false);
+  const endNotesDrag = () => {
+    const active = notesDragRef.current;
+    if (!active) return;
+    notesDragRef.current = null;
+    setDraggingNotes(false);
+    if (active.moved) {
+      suppressNotesClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNotesClickRef.current = false;
+      }, 0);
+      saveNotesHeight(notesHeightRef.current);
+    }
+  };
   useSlideCanvasFit(stageRef, deck.width || 960);
   useSlideMobileTextZoom(stageRef, shownSlide, state.editingId ?? state.focusedBox, readOnly);
   return (
-    <div className="slides-canvas-stage" ref={statusTarget}>
+    <div className={`slides-canvas-stage${draggingNotes ? " notes-resizing" : ""}`} ref={statusTarget}>
       {state.editingId ? (
         <div className="slide-mobile-tap-hint" aria-hidden="true">
           Tap outside to finish
@@ -558,6 +607,7 @@ export function SlideCanvasStage({
           style={{
             backgroundColor: slideBackground(deck, shownSlide),
             aspectRatio: `${deck.width || 960} / ${deck.height || 540}`,
+            ["--slide-aspect" as string]: String((deck.width || 960) / (deck.height || 540)),
             ["--deck-motion" as string]: `${canvasMotion?.ms ?? 0}ms`,
             ["--slide-pt-base" as string]: String(slidePointScale(deck.width, deck.pointWidth)),
             ["--slide-draw" as string]: `${deck.width || 960}px`,
@@ -633,10 +683,80 @@ export function SlideCanvasStage({
       {slideComments.dock}
       </div>
 
-      {state.masterView ? null : <div id="slide-speaker-notes" className={`speaker-notes-pane${showNotes ? " open" : ""}`}>
+      {state.masterView ? null : <div id="slide-speaker-notes" className={`speaker-notes-pane${showNotes ? " open" : ""}${draggingNotes ? " dragging" : ""}`}>
         <div
-          className="notes-drag-handle"
-          onClick={() => setShowNotes(!showNotes)}
+          className={`notes-drag-handle${draggingNotes ? " dragging" : ""}`}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize speaker notes"
+          aria-valuemin={MIN_NOTES_HEIGHT}
+          aria-valuemax={600}
+          aria-valuenow={showNotes ? notesHeight : 0}
+          tabIndex={0}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            suppressNotesClickRef.current = false;
+            const stageHeight = e.currentTarget.closest(".slides-canvas-stage")?.clientHeight ?? 600;
+            notesDragRef.current = {
+              startY: e.clientY,
+              startHeight: showNotes ? notesHeightRef.current : 0,
+              moved: false,
+              maxHeight: Math.max(160, Math.floor(stageHeight * 0.6)),
+            };
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const drag = notesDragRef.current;
+            if (!drag) return;
+            const deltaY = drag.startY - e.clientY;
+            if (!drag.moved) {
+              if (Math.abs(deltaY) < NOTES_DRAG_THRESHOLD) return;
+              drag.moved = true;
+              setDraggingNotes(true);
+            }
+            const raw = drag.startHeight + deltaY;
+            if (raw < COLLAPSE_NOTES_HEIGHT) {
+              setShowNotes(false);
+              return;
+            }
+            const next = Math.round(Math.min(drag.maxHeight, Math.max(MIN_NOTES_HEIGHT, raw)));
+            setShowNotes(true);
+            notesHeightRef.current = next;
+            setNotesHeight(next);
+          }}
+          onPointerUp={endNotesDrag}
+          onPointerCancel={endNotesDrag}
+          onLostPointerCapture={endNotesDrag}
+          onClick={() => {
+            if (suppressNotesClickRef.current) {
+              suppressNotesClickRef.current = false;
+              return;
+            }
+            setShowNotes(!showNotes);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setShowNotes(!showNotes);
+              return;
+            }
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+            e.preventDefault();
+            const stageHeight = e.currentTarget.closest(".slides-canvas-stage")?.clientHeight ?? 600;
+            const maxHeight = Math.max(160, Math.floor(stageHeight * 0.6));
+            const step = e.shiftKey ? 48 : 16;
+            const base = showNotes ? notesHeightRef.current : 0;
+            const raw = base + (e.key === "ArrowUp" ? step : -step);
+            if (raw < COLLAPSE_NOTES_HEIGHT) {
+              setShowNotes(false);
+              return;
+            }
+            const next = Math.round(Math.min(maxHeight, Math.max(MIN_NOTES_HEIGHT, raw)));
+            setShowNotes(true);
+            notesHeightRef.current = next;
+            setNotesHeight(next);
+            saveNotesHeight(next);
+          }}
           title={
             showNotes ? "Collapse speaker notes" : "Expand speaker notes"
           }
@@ -646,6 +766,7 @@ export function SlideCanvasStage({
         {showNotes ? (
           <textarea
             className="notes-textarea"
+            style={{ height: `${notesHeight}px` }}
             readOnly={readOnly || !!marpInvalid}
             placeholder="Click to add speaker notes"
             value={activeSlide?.notes || ""}

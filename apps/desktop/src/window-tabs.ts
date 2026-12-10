@@ -189,6 +189,14 @@ class Host {
     this.close(id);
   }
 
+  returnToFiles(contents: WebContents): boolean {
+    if (contents === this.shell.contents) return false;
+    const tab = this.tabFor(contents);
+    this.openPath("/");
+    if (tab?.view) this.close(tab.id);
+    return true;
+  }
+
   beginWindowClose() {
     this.shuttingDown = true;
   }
@@ -434,9 +442,7 @@ function registerIpc() {
   });
   ipcMain.handle("tabs:show-files", (event) => {
     const current = requireHost(event);
-    if (event.sender === current.shell.contents) return false;
-    current.openPath("/");
-    return true;
+    return current.returnToFiles(event.sender);
   });
   ipcMain.handle("tabs:activate", (event, id: unknown) => {
     const current = requireHost(event);

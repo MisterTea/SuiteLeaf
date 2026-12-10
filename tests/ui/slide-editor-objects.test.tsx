@@ -547,6 +547,33 @@ describe("typing in a box", () => {
     expect(screen.getByPlaceholderText("Click to add speaker notes")).toBeTruthy();
   });
 
+  it("resizes the speaker notes pane by dragging its split handle", () => {
+    localStorage.removeItem("suiteleaf.notesHeight");
+    openSlides();
+    const handle = screen.getByRole("separator", { name: "Resize speaker notes" });
+    const notes = () => screen.getByPlaceholderText("Click to add speaker notes") as HTMLTextAreaElement;
+    expect(notes().style.height).toBe("72px");
+
+    fireEvent.pointerDown(handle, { button: 0, clientY: 500, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 420, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientY: 420, pointerId: 1 });
+    // The trailing click after a drag must not collapse the pane.
+    fireEvent.click(handle);
+    expect(notes().style.height).toBe("152px");
+
+    // Dragging down past the collapse threshold hides the notes.
+    fireEvent.pointerDown(handle, { button: 0, clientY: 420, pointerId: 2 });
+    fireEvent.pointerMove(handle, { clientY: 580, pointerId: 2 });
+    fireEvent.pointerUp(handle, { clientY: 580, pointerId: 2 });
+    expect(screen.queryByPlaceholderText("Click to add speaker notes")).toBeNull();
+
+    // Dragging up from collapsed expands and sets the dragged height.
+    fireEvent.pointerDown(handle, { button: 0, clientY: 580, pointerId: 3 });
+    fireEvent.pointerMove(handle, { clientY: 490, pointerId: 3 });
+    fireEvent.pointerUp(handle, { clientY: 490, pointerId: 3 });
+    expect(notes().style.height).toBe("90px");
+  });
+
   it("drops the selection on a click on the empty slide", () => {
     openSlides();
     pick("a-words");

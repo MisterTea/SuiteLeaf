@@ -7,6 +7,7 @@ import {
   ipv4LoopbackUrl,
   isModelNotFoundError,
   listLocalModels,
+  normalizeProviderModel,
   openAiBaseUrl,
   providerBaseUrl,
   pullOllamaModel,
@@ -139,5 +140,54 @@ describe("shared AI providers", () => {
       { pollIntervalMs: 1 },
     );
     expect(updates.some((u) => u.percent === 100)).toBe(true);
+  });
+
+  it("uses current Gemini models by default and migrates retired IDs", () => {
+    expect(DEFAULT_PROVIDER_MODELS.gemini).toBe("gemini-4-hydrogen");
+    expect(normalizeProviderModel("gemini", "gemini-2.5-flash-preview-05-20")).toBe("gemini-4-hydrogen");
+    expect(normalizeProviderModel("gemini", "gemini-2.5-flash")).toBe("gemini-4-hydrogen");
+    expect(normalizeProviderModel("gemini", "gemini-2.5-pro-preview-05-06")).toBe("gemini-4-neon");
+    expect(normalizeProviderModel("gemini", "gemini-4-argon")).toBe("gemini-4-carbon");
+    expect(normalizeProviderModel("gemini", "gemini-4-neon")).toBe("gemini-4-neon");
+  });
+
+  it("tests cloud provider connections (Gemini, OpenAI, Claude) and surfaces API error details", async () => {
+    const okFetch = vi.fn(async () => ({ ok: true, status: 200, text: async () => "{}" })) as unknown as typeof fetch;
+    expect(
+      await testProviderConnection(
+        { provider: "gemini", model: "gemini-4-hydrogen", apiKey: "AIza-test" },
+        okFetch,
+      ),
+    ).toEqual({ ok: true, message: "Connected!" });
+    expect(okFetch).toHaveBeenCalledWith(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=AIza-test",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    expect(
+      await testProviderConnection(
+        { provider: "openai", model: "gpt-4o-mini", apiKey: "sk-test" },
+        okFetch,
+      ),
+    ).toEqual({ ok: true, message: "Connected!" });
+
+    expect(
+      await testProviderConnection(
+        { provider: "claude", model: "claude-haiku-4-5-20251001", apiKey: "sk-ant-test" },
+        okFetch,
+      ),
+    ).toEqual({ ok: true, message: "Connected!" });
+
+    const errFetch = vi.fn(async () => ({
+      ok: false,
+      status: 400,
+      text: async () => JSON.stringify({ error: { message: "API key not valid." } }),
+    })) as unknown as typeof fetch;
+    expect(
+      await testProviderConnection(
+        { provider: "gemini", model: "gemini-2.5-flash", apiKey: "bad-key" },
+        errFetch,
+      ),
+    ).toEqual({ ok: false, message: "API key not valid." });
   });
 });

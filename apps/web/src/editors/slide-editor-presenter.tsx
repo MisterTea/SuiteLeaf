@@ -95,7 +95,7 @@ export function SlideShowOverlay({
       tabIndex={-1}
     >
       <div
-        key={marpShow && !showMotionClass ? "marp" : presentSlideIndex}
+        key={showMotionClass ? presentSlideIndex : marpShow ? "marp" : undefined}
         className={`presenter-slide-box show-slide${showMotionClass}`}
         data-audience-slide={frame.audience.slideIndex}
         data-audience-blank={frame.audience.blank ? "yes" : "no"}
@@ -127,7 +127,7 @@ export function SlideShowOverlay({
           .map((n) =>
             n === presentSlideIndex ? (
               <SlideStill
-                key={deck.slideOrder[n] ?? n}
+                key={marpShow ? deck.slideOrder[n] ?? n : "live"}
                 deck={deck}
                 slide={presentSlide}
                 index={n}

@@ -94,7 +94,27 @@ describe("the slideshow", () => {
     fireEvent.click(show().querySelector(".show-slide")!);
     press("Escape");
     expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
+    expect(editor.active()).toBe("c");
+  });
+
+  it("lands on the slide that was showing when exiting presentation mode", () => {
+    const editor = threeSlides();
     expect(editor.active()).toBe("a");
+
+    act(() => editor.actions().present!());
+    press("ArrowRight");
+    expect(counter()).toBe("Slide 2 of 3");
+    fireEvent.click(control(/Exit/));
+    expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
+    expect(editor.active()).toBe("b");
+
+    act(() => editor.actions().present!());
+    expect(counter()).toBe("Slide 2 of 3");
+    press("ArrowRight");
+    expect(counter()).toBe("Slide 3 of 3");
+    press("Escape");
+    expect(screen.queryByRole("dialog", { name: "Slideshow" })).toBeNull();
+    expect(editor.active()).toBe("c");
   });
 
   it("uses the on-screen controls, pauses the timer, and opens the audience screen", () => {
@@ -267,7 +287,7 @@ describe("the slideshow", () => {
       press("ArrowRight");
       fireEvent.click(control("Audience screen"));
       expect(exit).toHaveBeenCalledTimes(2);
-      expect(counter()).toBe("Slide 2 of 3");
+      expect(counter()).toBe("Slide 3 of 3");
       fireEvent.click(control(/Exit/));
 
       root.requestFullscreen = vi.fn(async () => {

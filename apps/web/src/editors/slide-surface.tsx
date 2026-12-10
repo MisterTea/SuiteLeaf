@@ -94,7 +94,6 @@ export const SlideStill = memo(function SlideStill({
   const width = SLIDE_DRAW_WIDTH;
   const height = (SLIDE_DRAW_WIDTH * (deck.height || 540)) / (deck.width || 960);
   const holder = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState({ scale: 1, x: 0, y: 0 });
   const [near, setNear] = useState(!lazy);
   const [painted, setPainted] = useState(false);
   const drawn = !!deck.marp && !!pages;
@@ -112,7 +111,10 @@ export const SlideStill = memo(function SlideStill({
       const h = rect.height || box.clientHeight;
       if (!w || !h) return;
       const scale = Math.min(w / width, h / height);
-      setFit({ scale, x: (w - width * scale) / 2, y: (h - height * scale) / 2 });
+      // Set the fit in the same layout pass so a new surface cannot paint at 1×.
+      box.style.setProperty("--slide-fit-x", `${(w - width * scale) / 2}px`);
+      box.style.setProperty("--slide-fit-y", `${(h - height * scale) / 2}px`);
+      box.style.setProperty("--slide-fit", String(scale));
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -149,10 +151,7 @@ export const SlideStill = memo(function SlideStill({
           // use cqw, so this drawing surface has to be the container. Otherwise
           // cqw is the page and every row paints a third too tall.
           containerType: "inline-size",
-          transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.scale})`,
-          ["--slide-fit" as string]: String(fit.scale),
-          ["--slide-fit-x" as string]: `${fit.x}px`,
-          ["--slide-fit-y" as string]: `${fit.y}px`,
+          transform: "translate(var(--slide-fit-x, 0px), var(--slide-fit-y, 0px)) scale(var(--slide-fit, 0))",
           ["--slide-pt" as string]: String(slidePointScale(deck.width, deck.pointWidth)),
           ["--slide-unit" as string]: `${SLIDE_DRAW_WIDTH / (deck.width || 960)}px`,
           ...slideBackgroundPaint(slideBackground(deck, slide)),
@@ -161,7 +160,7 @@ export const SlideStill = memo(function SlideStill({
         {drawn && near ? (
           <MarpBackdrop pages={pages} index={index} live={null} plain fragmentStep={fragmentStep} onPainted={setPainted} />
         ) : null}
-        <SlideFace deck={deck} slide={slide} index={index} hooks={hooks} still={!interactive} loadMedia={near} />
+        <SlideFace key={slide?.id} deck={deck} slide={slide} index={index} hooks={hooks} still={!interactive} loadMedia={near} />
         {children}
       </div>
     </div>

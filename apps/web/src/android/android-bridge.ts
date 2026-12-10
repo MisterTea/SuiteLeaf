@@ -89,13 +89,57 @@ export function createAndroidBridge(
 
   const ai = createAndroidAiBridge(plugin);
 
-  async function readDocument(uri: string, signal?: AbortSignal) {
-    if (!signal) return plugin.readDocumentUri({ uri });
+  async function readDocument(
+    uri: string,
+    signal?: AbortSignal,
+  ): Promise<{ uri: string; name?: string; mimeType?: string; bytes: Uint8Array }> {
+    const { openDocumentRead, readSlideRange, closeSlideRead } = plugin;
+    if (openDocumentRead && readSlideRange && closeSlideRead) {
+      signal?.throwIfAborted();
+      const requestId = signal ? crypto.randomUUID() : undefined;
+      let cancel: (() => void) | undefined;
+      const opened = await new Promise<Awaited<ReturnType<typeof openDocumentRead>>>((resolve, reject) => {
+        if (signal && requestId) {
+          cancel = () => {
+            void plugin.cancelDocumentRead({ requestId }).catch(() => {});
+            reject(signal.reason);
+          };
+          signal.addEventListener("abort", cancel, { once: true });
+        }
+        openDocumentRead({ uri, requestId }).then((res) => {
+          if (signal?.aborted) {
+            void closeSlideRead({ source: res.source }).catch(() => {});
+            return;
+          }
+          resolve(res);
+        }, reject);
+      }).finally(() => {
+        if (signal && cancel) signal.removeEventListener("abort", cancel);
+      });
+      try {
+        const bytes = new Uint8Array(opened.size);
+        for (let pos = 0; pos < opened.size; pos += RANGE_CHUNK_BYTES) {
+          signal?.throwIfAborted();
+          const count = Math.min(RANGE_CHUNK_BYTES, opened.size - pos);
+          const chunk = base64ToBytes((await readSlideRange({ source: opened.source, offset: pos, length: count })).base64);
+          if (chunk.length !== count) throw new Error("The file is truncated.");
+          bytes.set(chunk, pos);
+        }
+        signal?.throwIfAborted();
+        return { uri: opened.uri, name: opened.name, mimeType: opened.mimeType, bytes };
+      } finally {
+        await closeSlideRead({ source: opened.source }).catch(() => {});
+      }
+    }
+    if (!signal) {
+      const res = await plugin.readDocumentUri({ uri });
+      return { uri: res.uri, name: res.name, mimeType: res.mimeType, bytes: base64ToBytes(res.base64) };
+    }
     signal.throwIfAborted();
     const requestId = crypto.randomUUID();
     let cancel!: () => void;
     try {
-      return await new Promise<Awaited<ReturnType<typeof plugin.readDocumentUri>>>((resolve, reject) => {
+      const res = await new Promise<Awaited<ReturnType<typeof plugin.readDocumentUri>>>((resolve, reject) => {
         cancel = () => {
           void plugin.cancelDocumentRead({ requestId }).catch(() => {});
           reject(signal.reason);
@@ -103,9 +147,43 @@ export function createAndroidBridge(
         signal.addEventListener("abort", cancel, { once: true });
         plugin.readDocumentUri({ uri, requestId }).then(resolve, reject);
       });
+      return { uri: res.uri, name: res.name, mimeType: res.mimeType, bytes: base64ToBytes(res.base64) };
     } finally {
       signal.removeEventListener("abort", cancel);
     }
+  }
+
+  async function stageChunkedWrite(bytes: Uint8Array): Promise<string> {
+    const { handle } = await plugin.beginDocumentWrite!();
+    try {
+      for (let pos = 0; pos < bytes.length; pos += RANGE_CHUNK_BYTES) {
+        const count = Math.min(RANGE_CHUNK_BYTES, bytes.length - pos);
+        await plugin.writeDocumentChunk!({ handle, base64: bytesToBase64(bytes.subarray(pos, pos + count)) });
+      }
+      return handle;
+    } catch (error) {
+      void plugin.abortDocumentWrite?.({ handle }).catch(() => {});
+      throw error;
+    }
+  }
+
+  const canChunkWrite = Boolean(plugin.beginDocumentWrite && plugin.writeDocumentChunk && plugin.finishDocumentWrite);
+
+  async function writeLinkedBytes(uri: string, bytes: Uint8Array): Promise<void> {
+    if (canChunkWrite) {
+      const handle = await stageChunkedWrite(bytes);
+      await plugin.finishDocumentWrite!({ handle, uri });
+      return;
+    }
+    await plugin.writeDocumentUri!({ uri, base64: bytesToBase64(bytes) });
+  }
+
+  async function exportDocumentBytes(name: string, mimeType: string, bytes: Uint8Array) {
+    if (plugin.beginDocumentWrite && plugin.writeDocumentChunk) {
+      const handle = await stageChunkedWrite(bytes);
+      return plugin.exportDocument({ name, mimeType, writeHandle: handle });
+    }
+    return plugin.exportDocument({ name, mimeType, base64: bytesToBase64(bytes) });
   }
 
   const packageFromBytes = (bytes: Uint8Array) => isSlidePackageBytes(bytes)
@@ -192,7 +270,7 @@ export function createAndroidBridge(
         }
         const fresh = await readDocument(path, signal);
         signal?.throwIfAborted();
-        const bytes = base64ToBytes(fresh.base64);
+        const { bytes } = fresh;
         const pkg = lazySlides && record.file.kind === "slide" ? await packageFromBytes(bytes) : undefined;
         const parsed = pkg ? await pkg.readFile() : await parseFileBytes(bytes, kindFromName(fresh.name ?? nativeFilename(record.file)));
         const loaded = await store.rememberLinked({ ...record, file: { ...parsed, id } }, path, bytes, signal);
@@ -247,7 +325,7 @@ export function createAndroidBridge(
     save: async (record) => {
       const source = record.slideSource;
       const opened = source ? slideSources.get(source) : undefined;
-      const write = plugin.writeDocumentUri;
+      const canWrite = canChunkWrite || Boolean(plugin.writeDocumentUri);
       const saved = await store.save(record, undefined, {
         encode: async (file) => {
           const bytes = await encodeRecord(file, source);
@@ -260,7 +338,7 @@ export function createAndroidBridge(
           }
           return bytes;
         },
-        writeLinked: write ? async (uri, bytes) => { await write({ uri, base64: bytesToBase64(bytes) }); } : undefined,
+        writeLinked: canWrite ? writeLinkedBytes : undefined,
       });
       return { ...saved, slideSource: source };
     },
@@ -290,9 +368,8 @@ export function createAndroidBridge(
         const ranged = await readLinkedSlide(picked.uri, linkedEntry?.record, signal);
         if (ranged) return ranged;
       }
-      const { base64, mimeType, name = "document.sldoc" } = await readDocument(picked.uri, signal);
+      const { bytes, mimeType, name = "document.sldoc" } = await readDocument(picked.uri, signal);
       signal?.throwIfAborted();
-      const bytes = base64ToBytes(base64);
       const canWriteBack = picked.uri.startsWith("content://") && picked.writable !== false && isNativeName(name);
       const pkg = canWriteBack && kindFromName(name) === "slide" ? await packageFromBytes(bytes) : undefined;
       const imported = pkg ? await pkg.readFile() : await importFile(
@@ -309,11 +386,7 @@ export function createAndroidBridge(
     },
     async saveAs(record: FileRecord): Promise<FileRecord | null> {
       const bytes = await encodeRecord(record.file, record.slideSource);
-      const res = await plugin.exportDocument({
-        name: nativeFilename(record.file),
-        mimeType: mimeFor(record.file.kind),
-        base64: bytesToBase64(bytes),
-      });
+      const res = await exportDocumentBytes(nativeFilename(record.file), mimeFor(record.file.kind), bytes);
       if (res.canceled) return null;
       if (res.uri?.startsWith("content://")) {
         return store.rememberLinked(record, res.uri, bytes);
@@ -323,11 +396,7 @@ export function createAndroidBridge(
     async exportFile(name: string, content: string | Uint8Array): Promise<string | null> {
       const bytes =
         typeof content === "string" ? new TextEncoder().encode(content) : content;
-      const res = await plugin.exportDocument({
-        name,
-        mimeType: "application/octet-stream",
-        base64: bytesToBase64(bytes),
-      });
+      const res = await exportDocumentBytes(name, "application/octet-stream", bytes);
       return res.canceled ? null : (res.path ?? name);
     },
     async print(title?: string): Promise<void> {

@@ -49,17 +49,30 @@ export type NativeAiCoreEvent =
     }
   | { id: string; type: "error"; message: string };
 
+export interface NativeOpenDocumentReadResult {
+  source: string;
+  size: number;
+  uri: string;
+  name?: string;
+  mimeType?: string;
+}
+
 export interface SuiteLeafAndroidNativePlugin {
   authorizeGoogleDrive(options: { forceRefresh?: boolean; scope: string }): Promise<GoogleDriveAuthResult>;
   revokeGoogleDrive(): Promise<void>;
   openDocument(): Promise<NativeOpenDocumentResult>;
   readDocumentUri(options: { uri: string; requestId?: string }): Promise<NativeReadDocumentResult>;
+  openDocumentRead?(options: { uri: string; requestId?: string }): Promise<NativeOpenDocumentReadResult>;
   openSlideRead?(options: { uri: string; requestId?: string }): Promise<{ source?: string; size?: number }>;
   readSlideRange?(options: { source: string; offset: number; length: number }): Promise<{ base64: string }>;
   closeSlideRead?(options: { source: string }): Promise<void>;
   cancelDocumentRead(options: { requestId: string }): Promise<void>;
+  beginDocumentWrite?(): Promise<{ handle: string }>;
+  writeDocumentChunk?(options: { handle: string; base64: string }): Promise<void>;
+  finishDocumentWrite?(options: { handle: string; uri: string }): Promise<{ ok: boolean }>;
+  abortDocumentWrite?(options: { handle: string }): Promise<void>;
   writeDocumentUri?(options: { uri: string; base64: string }): Promise<{ ok: boolean }>;
-  exportDocument(options: { name: string; mimeType: string; base64: string }): Promise<NativeExportDocumentResult>;
+  exportDocument(options: { name: string; mimeType: string; base64?: string; writeHandle?: string }): Promise<NativeExportDocumentResult>;
   printDocument(options: { title?: string }): Promise<void>;
   aicoreStatus(): Promise<NativeAiCoreStatus>;
   aicoreLoad(options?: { allowMeteredDownload: boolean }): Promise<NativeAiCoreStatus>;

@@ -35,6 +35,8 @@ import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
 import com.google.mlkit.genai.prompt.generationConfig
 import com.google.mlkit.genai.prompt.modelConfig
+import java.io.BufferedOutputStream
+import java.io.File
 import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -63,11 +65,35 @@ class SuiteLeafAndroidPlugin : Plugin() {
         val stream = AtomicReference<InputStream?>()
     }
 
+    private class DocumentWrite(
+        val file: File,
+        val output: BufferedOutputStream,
+    ) {
+        @Synchronized
+        fun write(bytes: ByteArray) {
+            output.write(bytes)
+        }
+
+        @Synchronized
+        fun closeOutput() {
+            runCatching { output.flush() }
+            runCatching { output.close() }
+        }
+
+        @Synchronized
+        fun abort() {
+            closeOutput()
+            runCatching { file.delete() }
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val activeDocumentReads = ConcurrentHashMap<String, DocumentRead>()
     private val slideReads = ConcurrentHashMap<String, SlideRangeSource>()
+    private val documentWrites = ConcurrentHashMap<String, DocumentWrite>()
     private var pendingExportBytes: ByteArray? = null
+    private var pendingExportFile: File? = null
     private var pendingAuthCall: PluginCall? = null
     private lateinit var authLauncher: ActivityResultLauncher<IntentSenderRequest>
     private var generativeModel: GenerativeModel? = null
@@ -112,6 +138,11 @@ class SuiteLeafAndroidPlugin : Plugin() {
         activeDocumentReads.clear()
         slideReads.values.forEach { runCatching { it.close() } }
         slideReads.clear()
+        documentWrites.values.forEach { it.abort() }
+        documentWrites.clear()
+        runCatching { pendingExportFile?.delete() }
+        pendingExportFile = null
+        pendingExportBytes = null
         generativeModel?.close()
         generativeModel = null
         scope.cancel()
@@ -578,6 +609,51 @@ class SuiteLeafAndroidPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun openDocumentRead(call: PluginCall) {
+        val rawUri = call.getString("uri") ?: return call.reject("Missing document URI.")
+        val requestId = call.getString("requestId")
+        val read = DocumentRead()
+        if (requestId != null && activeDocumentReads.putIfAbsent(requestId, read) != null) {
+            return call.reject("This file read is already active.")
+        }
+        scope.launch {
+            var opened: SlideRangeSource? = null
+            try {
+                val uri = Uri.parse(rawUri)
+                val resolver = context.contentResolver
+                val descriptor = resolver.openAssetFileDescriptor(uri, "r", read.signal)
+                    ?: throw IllegalStateException("Could not read file from provider.")
+                val range = SlideRangeSource.open(descriptor, context.cacheDir, read.signal, read.stream, requireZip = false)
+                    ?: throw IllegalStateException("Could not open file for reading.")
+                opened = range
+                read.signal.throwIfCanceled()
+                val name = queryDisplayName(uri, read.signal) ?: "document.sldoc"
+                val mime = resolver.getType(uri) ?: "application/octet-stream"
+                read.signal.throwIfCanceled()
+                val source = UUID.randomUUID().toString()
+                slideReads[source] = range
+                opened = null
+                call.resolve(
+                    JSObject().apply {
+                        put("source", source)
+                        put("size", range.size)
+                        put("uri", rawUri)
+                        put("name", name)
+                        put("mimeType", mime)
+                    },
+                )
+            } catch (e: Exception) {
+                call.reject("Could not read file: ${e.message}", e)
+            } catch (e: OutOfMemoryError) {
+                call.reject("File is too large to read into memory.", Exception(e))
+            } finally {
+                if (requestId != null) activeDocumentReads.remove(requestId, read)
+                runCatching { opened?.close() }
+            }
+        }
+    }
+
+    @PluginMethod
     fun readDocumentUri(call: PluginCall) {
         val rawUri = call.getString("uri")
         if (rawUri.isNullOrEmpty()) {
@@ -618,6 +694,8 @@ class SuiteLeafAndroidPlugin : Plugin() {
                 )
             } catch (e: Exception) {
                 call.reject("Could not read file: ${e.message}", e)
+            } catch (e: OutOfMemoryError) {
+                call.reject("File is too large to read into memory.", Exception(e))
             } finally {
                 if (requestId != null) activeDocumentReads.remove(requestId, read)
             }
@@ -640,6 +718,77 @@ class SuiteLeafAndroidPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun beginDocumentWrite(call: PluginCall) {
+        scope.launch {
+            try {
+                val file = File.createTempFile("doc-write-", ".tmp", context.cacheDir)
+                val handle = UUID.randomUUID().toString()
+                documentWrites[handle] = DocumentWrite(file, BufferedOutputStream(file.outputStream(), 64 * 1024))
+                call.resolve(JSObject().apply { put("handle", handle) })
+            } catch (e: Exception) {
+                call.reject("Could not start file write: ${e.message}", e)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun writeDocumentChunk(call: PluginCall) {
+        val handle = call.getString("handle") ?: return call.reject("Missing write handle.")
+        val base64 = call.getString("base64") ?: return call.reject("Missing chunk data.")
+        scope.launch {
+            try {
+                val write = documentWrites[handle] ?: error("Write session is no longer open.")
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                write.write(bytes)
+                call.resolve()
+            } catch (e: Exception) {
+                call.reject("Could not write file chunk: ${e.message}", e)
+            } catch (e: OutOfMemoryError) {
+                call.reject("Not enough memory to write file chunk.", Exception(e))
+            }
+        }
+    }
+
+    @PluginMethod
+    fun finishDocumentWrite(call: PluginCall) {
+        val handle = call.getString("handle") ?: return call.reject("Missing write handle.")
+        val rawUri = call.getString("uri") ?: return call.reject("Missing document URI.")
+        scope.launch {
+            val write = documentWrites.remove(handle)
+            if (write == null) {
+                call.reject("Write session is no longer open.")
+                return@launch
+            }
+            try {
+                write.closeOutput()
+                val uri = Uri.parse(rawUri)
+                val out = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open document for writing.")
+                out.use { dst ->
+                    write.file.inputStream().use { src ->
+                        src.copyTo(dst, bufferSize = 64 * 1024)
+                    }
+                }
+                call.resolve(JSObject().apply { put("ok", true) })
+            } catch (e: Exception) {
+                call.reject("Could not write file: ${e.message}", e)
+            } finally {
+                runCatching { write.file.delete() }
+            }
+        }
+    }
+
+    @PluginMethod
+    fun abortDocumentWrite(call: PluginCall) {
+        val handle = call.getString("handle") ?: return call.resolve()
+        scope.launch {
+            documentWrites.remove(handle)?.abort()
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
     fun writeDocumentUri(call: PluginCall) {
         val rawUri = call.getString("uri")
         val base64 = call.getString("base64")
@@ -658,6 +807,8 @@ class SuiteLeafAndroidPlugin : Plugin() {
                 call.resolve(JSObject().apply { put("ok", true) })
             } catch (e: Exception) {
                 call.reject("Could not write file: ${e.message}", e)
+            } catch (e: OutOfMemoryError) {
+                call.reject("File is too large to write into memory.", Exception(e))
             }
         }
     }
@@ -666,12 +817,30 @@ class SuiteLeafAndroidPlugin : Plugin() {
     fun exportDocument(call: PluginCall) {
         val name = call.getString("name") ?: "export"
         val mimeType = call.getString("mimeType") ?: "application/octet-stream"
+        val writeHandle = call.getString("writeHandle")
         val base64 = call.getString("base64")
-        if (base64 == null) {
+        runCatching { pendingExportFile?.delete() }
+        pendingExportFile = null
+        pendingExportBytes = null
+        if (!writeHandle.isNullOrEmpty()) {
+            val write = documentWrites.remove(writeHandle)
+            if (write == null) {
+                call.reject("Export write session is no longer open.")
+                return
+            }
+            write.closeOutput()
+            pendingExportFile = write.file
+        } else if (base64 != null) {
+            try {
+                pendingExportBytes = Base64.decode(base64, Base64.DEFAULT)
+            } catch (e: OutOfMemoryError) {
+                call.reject("File is too large to export into memory.", Exception(e))
+                return
+            }
+        } else {
             call.reject("Missing export content.")
             return
         }
-        pendingExportBytes = Base64.decode(base64, Base64.DEFAULT)
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = mimeType
@@ -689,8 +858,11 @@ class SuiteLeafAndroidPlugin : Plugin() {
     private fun handleExportDocument(call: PluginCall, result: ActivityResult) {
         val uri: Uri? = result.data?.data
         val bytes = pendingExportBytes
+        val stagedFile = pendingExportFile
         pendingExportBytes = null
-        if (result.resultCode != Activity.RESULT_OK || uri == null || bytes == null) {
+        pendingExportFile = null
+        if (result.resultCode != Activity.RESULT_OK || uri == null || (bytes == null && stagedFile == null)) {
+            runCatching { stagedFile?.delete() }
             call.resolve(JSObject().apply { put("canceled", true) })
             return
         }
@@ -703,7 +875,13 @@ class SuiteLeafAndroidPlugin : Plugin() {
                 val out = context.contentResolver.openOutputStream(uri, "wt")
                     ?: context.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Could not open destination for writing.")
-                out.use { it.write(bytes) }
+                out.use { dst ->
+                    if (stagedFile != null) {
+                        stagedFile.inputStream().use { src -> src.copyTo(dst, bufferSize = 64 * 1024) }
+                    } else if (bytes != null) {
+                        dst.write(bytes)
+                    }
+                }
                 call.resolve(
                     JSObject().apply {
                         put("canceled", false)
@@ -713,6 +891,8 @@ class SuiteLeafAndroidPlugin : Plugin() {
                 )
             } catch (e: Exception) {
                 call.reject("Could not export file: ${e.message}", e)
+            } finally {
+                runCatching { stagedFile?.delete() }
             }
         }
     }

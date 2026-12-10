@@ -42,7 +42,7 @@ it("does not display the filename on videos, hides controls on play, and reveals
   Object.defineProperty(video, "paused", { get: () => paused });
   const play = vi.spyOn(video, "play").mockImplementation(() => {
     paused = false;
-    fireEvent.play(video);
+    fireEvent.playing(video);
     return Promise.resolve();
   });
   const pause = vi.spyOn(video, "pause").mockImplementation(() => {
@@ -104,7 +104,7 @@ it.each(["pause", "ended", "emptied"] as const)("restores visible play controls 
   );
   const video = container.querySelector("video")!;
   const controls = container.querySelector(".slide-video-controls")!;
-  fireEvent.play(video);
+  fireEvent.playing(video);
   expect(controls.getAttribute("data-controls")).toBe("hidden");
   fireEvent[event](video);
   expect(controls.getAttribute("data-controls")).toBe("visible");
@@ -142,6 +142,50 @@ it("keeps the play action when playback fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Play video" }));
   await Promise.resolve();
   expect(screen.getByRole("button", { name: "Play video" })).toBeTruthy();
+});
+
+it("switches a stalled Android video to the software-decoded copy", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("Capacitor", {
+    isNativePlatform: () => true,
+    getPlatform: () => "android",
+    Plugins: { SuiteLeafAndroid: {} },
+  });
+  let finishConversion!: (blob: Blob) => void;
+  const terminate = vi.fn();
+  const post = vi.fn();
+  vi.stubGlobal("Worker", class {
+    onmessage?: (event: { data: Blob }) => void;
+    postMessage(src: string) {
+      post(src);
+      finishConversion = (data) => this.onmessage?.({ data });
+    }
+    terminate = terminate;
+  });
+  const create = vi.fn(() => "blob:compatible");
+  const revoke = vi.fn();
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = create;
+    static revokeObjectURL = revoke;
+  });
+  const { container, unmount } = render(<SlideMediaControls element={{ ...clip, src: "blob:original" }} />);
+  const video = container.querySelector("video")!;
+  const play = vi.spyOn(video, "play").mockImplementationOnce(() => new Promise(() => {}))
+    .mockImplementationOnce(async () => { fireEvent.playing(video); });
+  vi.spyOn(video, "pause").mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole("button", { name: "Play video" }));
+  fireEvent.play(video);
+  expect(container.querySelector(".slide-video-controls")?.getAttribute("data-controls")).toBe("visible");
+  await act(() => vi.advanceTimersByTimeAsync(2500));
+  expect(screen.getByRole("button", { name: "Loading video" })).toBeTruthy();
+  expect(post).toHaveBeenCalledWith("blob:original");
+  await act(async () => finishConversion(new Blob(["converted"], { type: "video/webm" })));
+  expect(video.src).toBe("blob:compatible");
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(terminate).toHaveBeenCalledOnce();
+  unmount();
+  expect(revoke).toHaveBeenCalledWith("blob:compatible");
 });
 
 it("keeps the audio button, filename, and playback", () => {

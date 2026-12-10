@@ -59,11 +59,16 @@
   border-radius: 24px;
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   user-select: none;
   font-family: var(--font-google);
   flex-shrink: 0;
   min-width: 0;
   max-width: 100%;
+}
+.slides-toolbar::-webkit-scrollbar {
+  display: none;
 }
 .slides-editor .slides-toolbar > .toolbar-edits {
   min-inline-size: max-content;
