@@ -104,7 +104,7 @@
   margin: 0;
 }
 .admin-muted {
-  color: #5f6368;
+  color: var(--text-secondary);
 }
 .admin-icon-button {
   display: inline-flex;

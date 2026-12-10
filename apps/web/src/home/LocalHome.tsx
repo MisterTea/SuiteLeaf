@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
-import { Search, FolderOpen, FolderPlus, ArrowDown, ArrowUp } from "lucide-react";
+import { Search, FolderOpen, FolderPlus, ArrowDown, ArrowUp, LayoutGrid, LayoutList, X } from "lucide-react";
+import pkg from "../../package.json";
 import {
   createFile,
   duplicateFile,
@@ -43,6 +44,7 @@ import { useAgentHost } from "../ai/host";
 import { InstallButton } from "../InstallButton";
 import { AiButton } from "../ai/AgentSidebar";
 import { SettingsButton } from "../document-settings";
+import { ThemeToggleButton } from "../ThemeToggleButton";
 import { homeSnapshot, homeTools, type HomeAgentContext } from "../ai/tools/files";
 import { connectTools } from "../ai/tools/cluster";
 import { message } from "../error-message";
@@ -50,6 +52,7 @@ import { useLibrarySelection } from "./use-library-selection";
 import { driveFileDrop } from "./drive-file-drop";
 import { ImportButton } from "./ImportButton";
 import { AndroidUpdateBanner, ErrorBanner, GoogleDriveBanner, LeftServerNotice, LocalSidebar, NewMenu } from "./home-parts";
+import { HomeCommandPalette } from "./HomeCommandPalette";
 import { openDocumentInNewTab, useDesktopTabTitle } from "../desktop-tab-bar";
 
 /** The documents folder the home screen showed last, so returning from a file reopens it. */
@@ -90,6 +93,13 @@ export function LocalHome() {
     [notice, setNotice] = useState(""),
     [sharing, setSharing] = useState<FileRecord | null>(null),
     [filter, setFilter] = useState<LibraryFilter>("all"),
+    [viewMode, setViewMode] = useState<"list" | "grid">(() => {
+      try {
+        return localStorage.getItem("suiteleaf.library.view") === "grid" ? "grid" : "list";
+      } catch {
+        return "list";
+      }
+    }),
     [opened, setOpened] = useState(readOpened),
     [sort, setSort] = useState<{ by: "name" | "edited"; desc: boolean }>({
       by: "name",
@@ -133,6 +143,34 @@ export function LocalHome() {
   }, [folder, folders, navigate, pathname, routeFolder, searchParams]);
   /** The folder new and imported files are written into, when one is open. */
   const placeIn = useRef("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const setLibraryView = (next: "list" | "grid") => {
+    setViewMode(next);
+    try {
+      localStorage.setItem("suiteleaf.library.view", next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -572,6 +610,15 @@ export function LocalHome() {
   ));
   return (
     <div className="home" {...driveFileDrop(dropImporter)}>
+      <HomeCommandPalette
+        onCreate={make}
+        records={records}
+        onOpenFile={(r) =>
+          window.suiteleaf?.tabs
+            ? openDocumentInNewTab(`/file/${r.file.id}`, r.file.title)
+            : navigate(`/file/${r.file.id}`)
+        }
+      />
       <LocalSidebar
         filter={filter}
         setFilter={setFilter}
@@ -583,19 +630,39 @@ export function LocalHome() {
           <label className="search">
             <Search size={18} />
             <input
+              ref={searchInputRef}
               aria-label="Search files"
               placeholder="Search your files"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Escape") setQuery("");
+                if (e.key === "Escape") {
+                  setQuery("");
+                  searchInputRef.current?.blur();
+                }
               }}
             />
+            {query ? (
+              <button
+                type="button"
+                className="search-clear-btn"
+                aria-label="Clear search input"
+                onClick={() => {
+                  setQuery("");
+                  searchInputRef.current?.focus();
+                }}
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            ) : (
+              <kbd className="search-kbd" aria-hidden="true">/</kbd>
+            )}
           </label>
-          <span className="version">OPEN SOURCE · v0.1</span>
+          <span className="version">OPEN SOURCE · v{pkg.version}</span>
           <div className="home-app-buttons">
             <AiButton />
             <InstallButton />
+            <ThemeToggleButton />
             <SettingsButton />
           </div>
         </header>
@@ -633,6 +700,26 @@ export function LocalHome() {
             {searching ? (
               <button onClick={() => setQuery("")}>Clear search</button>
             ) : null}
+            <div className="view-mode-toggle" role="group" aria-label="View layout">
+              <button
+                type="button"
+                aria-label="List view"
+                aria-pressed={viewMode === "list"}
+                className={viewMode === "list" ? "active" : undefined}
+                onClick={() => setLibraryView("list")}
+              >
+                <LayoutList size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
+                className={viewMode === "grid" ? "active" : undefined}
+                onClick={() => setLibraryView("grid")}
+              >
+                <LayoutGrid size={15} aria-hidden="true" />
+              </button>
+            </div>
               <ImportButton
                 onImport={importRecord}
                 onError={setError}
@@ -656,6 +743,30 @@ export function LocalHome() {
                 onBatchDone={() => refresh()}
               />
           </header>
+          {filter !== "trash" ? (
+            <div className="type-filter-chips" role="tablist" aria-label="Filter by file type">
+              {(
+                [
+                  ["all", "All"],
+                  ["doc", "Docs"],
+                  ["sheet", "Sheets"],
+                  ["slide", "Slides"],
+                  ["drawing", "Drawings"],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === kind}
+                  className={`type-filter-chip${filter === kind ? " active" : ""}`}
+                  onClick={() => setFilter(kind)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {browsing ? (
             <LocalFolderCrumbs folder={here} onOpen={setFolder} onDrop={moveInto} />
           ) : null}
@@ -738,7 +849,7 @@ export function LocalHome() {
             </div>
           ) : (
             <>
-              <div className="file-list">
+              <div className={`file-list${viewMode === "grid" ? " file-list-grid" : ""}`}>
                 <div className="file-list-head">
                   <div className="file-name-heading">
                     {selection.heading}

@@ -48,6 +48,24 @@
   --error-bg: #fff1e9;
   --error-border: #f0c9b7;
   --error-text: #963b21;
+  --accent: #1a73e8;
+  --accent-bg: #e8f0fe;
+  --accent-border: #c2d7fa;
+  --accent-text: #174ea6;
+  --success-bg: #e6f4ea;
+  --success-border: #b7dfc2;
+  --success-text: #137333;
+  --warning-bg: #fef7e0;
+  --warning-border: #f6d58e;
+  --warning-text: #b06000;
+  --danger-bg: #fce8e6;
+  --danger-border: #f5c2be;
+  --danger-text: #c5221f;
+  --code-bg: #f1f3f4;
+  --overlay-bg: rgba(15, 23, 42, 0.38);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 16px rgba(32, 33, 36, 0.16);
+  --shadow-lg: 0 12px 32px rgba(32, 33, 36, 0.2);
   --text-color: var(--text-primary);
 }
 
@@ -95,6 +113,24 @@
   --error-bg: #351d1a;
   --error-border: #6e342d;
   --error-text: #f6aea7;
+  --accent: #8ab4f8;
+  --accent-bg: rgba(138, 180, 248, 0.16);
+  --accent-border: rgba(138, 180, 248, 0.36);
+  --accent-text: #a8c7fa;
+  --success-bg: rgba(129, 201, 149, 0.16);
+  --success-border: rgba(129, 201, 149, 0.36);
+  --success-text: #81c995;
+  --warning-bg: rgba(253, 214, 99, 0.16);
+  --warning-border: rgba(253, 214, 99, 0.36);
+  --warning-text: #fdd663;
+  --danger-bg: rgba(242, 139, 130, 0.16);
+  --danger-border: rgba(242, 139, 130, 0.38);
+  --danger-text: #f28b82;
+  --code-bg: #282b30;
+  --overlay-bg: rgba(0, 0, 0, 0.62);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.65);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -141,6 +177,24 @@
     --error-bg: #351d1a;
     --error-border: #6e342d;
     --error-text: #f6aea7;
+    --accent: #8ab4f8;
+    --accent-bg: rgba(138, 180, 248, 0.16);
+    --accent-border: rgba(138, 180, 248, 0.36);
+    --accent-text: #a8c7fa;
+    --success-bg: rgba(129, 201, 149, 0.16);
+    --success-border: rgba(129, 201, 149, 0.36);
+    --success-text: #81c995;
+    --warning-bg: rgba(253, 214, 99, 0.16);
+    --warning-border: rgba(253, 214, 99, 0.36);
+    --warning-text: #fdd663;
+    --danger-bg: rgba(242, 139, 130, 0.16);
+    --danger-border: rgba(242, 139, 130, 0.38);
+    --danger-text: #f28b82;
+    --code-bg: #282b30;
+    --overlay-bg: rgba(0, 0, 0, 0.62);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.55);
+    --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.65);
   }
 }
 * {

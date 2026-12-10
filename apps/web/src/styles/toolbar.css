@@ -85,7 +85,7 @@
   background: var(--toolbar-tool-hover);
 }
 .line-spacing-button:focus-visible {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 .line-spacing-menu {
@@ -95,10 +95,10 @@
   z-index: 200;
   min-width: 160px;
   padding: 4px;
-  background: #fff;
+  background: var(--dialog-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-md);
 }
 .line-spacing-heading {
   margin: 2px 8px 4px;
@@ -128,8 +128,8 @@
   outline: none;
 }
 .line-spacing-menu button[aria-selected="true"] {
-  background: #e8f0fe;
-  color: #174ea6;
+  background: var(--accent-bg);
+  color: var(--accent-text);
 }
 .line-spacing-mark {
   width: 14px;
@@ -176,7 +176,7 @@
 }
 .divider {
   height: 20px;
-  border-left: 1px solid #ced9cc;
+  border-left: 1px solid var(--border);
   margin: 0 4px;
 }
 .color-tool {
@@ -189,7 +189,7 @@
   cursor: pointer;
 }
 .color-tool:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--toolbar-tool-hover);
 }
 .color-icon-wrapper {
   display: flex;
@@ -203,7 +203,7 @@
   font-size: 14px;
   font-weight: bold;
   line-height: 1;
-  color: #1f1f1f;
+  color: var(--text-primary);
 }
 .color-bar {
   display: block;

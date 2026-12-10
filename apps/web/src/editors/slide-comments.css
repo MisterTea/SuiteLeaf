@@ -31,10 +31,10 @@
   display: grid;
   place-items: center;
   transform: translate(-20%, -70%);
-  border: 2px solid #1a73e8;
+  border: 2px solid var(--accent);
   border-radius: 50% 50% 50% 4px;
-  background: #fff;
-  color: #1a73e8;
+  background: var(--surface);
+  color: var(--accent);
   box-shadow: 0 1px 4px rgba(60, 64, 67, 0.35);
   cursor: pointer;
 }
@@ -140,7 +140,7 @@
 .slide-comment-actions button.primary,
 .slide-comment-card button.primary {
   background: #1a73e8;
-  border-color: #1a73e8;
+  border-color: var(--accent);
   color: #fff;
 }
 .slide-comment-actions button.resolve {

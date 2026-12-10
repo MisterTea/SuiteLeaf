@@ -24,6 +24,14 @@ import {
   type LibraryFilter,
 } from "./library-trash";
 
+const KIND_LABELS: Record<string, string> = {
+  doc: "Doc",
+  sheet: "Sheet",
+  slide: "Slide",
+  drawing: "Drawing",
+  form: "Form",
+};
+
 /** One home-screen file, including its star and Trash actions. */
 export function FileLibraryRow({
   record,
@@ -153,6 +161,9 @@ export function FileLibraryRow({
             ) : null}
           </span>
         </Link>
+        <span className={`file-kind-pill ${record.file.kind}`}>
+          {KIND_LABELS[record.file.kind] ?? record.file.kind}
+        </span>
         {trashed && view !== "trash" ? (
           <span className="in-trash-label">In Trash</span>
         ) : null}

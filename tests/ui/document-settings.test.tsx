@@ -29,6 +29,8 @@ import {
 } from "../../apps/web/src/document-settings";
 import { readAiPreferences, reloadAiPreferences } from "../../apps/web/src/ai/preferences";
 import { ModeContext } from "../../apps/web/src/mode";
+import * as driveFiles from "../../apps/web/src/drive/drive-files";
+import { SHOWCASE_SAMPLE_DOCUMENTS } from "../../apps/web/src/sample-documents";
 
 afterEach(() => {
   cleanup();
@@ -280,4 +282,51 @@ it("opens settings from the gear in cluster mode without local storage controls"
   expect(screen.queryByRole("button", { name: "Connect to a server" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Back to files" }));
   expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+});
+it("switches to the Developer tab and creates sample documents at the root of SuiteDrive", async () => {
+  const spy = vi
+    .spyOn(driveFiles, "keepCreated")
+    .mockImplementation(async (file) => ({ file }));
+  try {
+    render(
+      <ModeContext.Provider
+        value={{
+          mode: { kind: "cluster", serverUrl: "https://suiteleaf.test" },
+          locked: false,
+          demo: false,
+        }}
+      >
+        <SettingsApp />
+      </ModeContext.Provider>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+
+    const generalTab = screen.getByRole("tab", { name: "General" });
+    const developerTab = screen.getByRole("tab", { name: "Developer" });
+    expect(generalTab.getAttribute("aria-selected")).toBe("true");
+    expect(developerTab.getAttribute("aria-selected")).toBe("false");
+
+    await user.click(developerTab);
+    expect(developerTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("heading", { name: "Sample documents" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Create sample documents" }));
+    expect(
+      await screen.findByText(
+        `Created ${SHOWCASE_SAMPLE_DOCUMENTS.length} sample documents at the root of SuiteDrive.`,
+      ),
+    ).toBeTruthy();
+
+    expect(spy).toHaveBeenCalledTimes(SHOWCASE_SAMPLE_DOCUMENTS.length);
+    for (const call of spy.mock.calls) {
+      expect(call[1]).toBeNull();
+      expect(call[2]).toBe(true);
+    }
+
+    await user.click(screen.getByRole("button", { name: "Open SuiteDrive" }));
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  } finally {
+    spy.mockRestore();
+  }
 });

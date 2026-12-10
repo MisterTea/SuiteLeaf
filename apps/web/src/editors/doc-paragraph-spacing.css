@@ -26,8 +26,8 @@
   text-align: right;
 }
 .paragraph-space-field input:focus {
-  outline: 2px solid #1a73e8;
-  border-color: #1a73e8;
+  outline: 2px solid var(--accent);
+  border-color: var(--accent);
 }
 .paragraph-space-field input:disabled {
   opacity: 0.45;

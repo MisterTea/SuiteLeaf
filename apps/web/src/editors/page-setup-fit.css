@@ -76,9 +76,9 @@
   align-items: center;
   margin: 0;
   padding: 6px 12px 8px;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #f8f9fa;
+  background: var(--bg-app);
   min-width: 0;
 }
 .page-setup-fit-main {
@@ -89,7 +89,7 @@
 .page-setup-fit-hint,
 .page-setup-fit .page-margin-note {
   margin: 0;
-  color: #3c4043;
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 1.35;
 }
@@ -130,7 +130,7 @@
 }
 .measure-margin:focus-within > span:first-child,
 .measure-margin.is-active > span:first-child {
-  color: #1a73e8;
+  color: var(--accent);
   font-weight: 600;
 }
 .page-setup-fit .margin-preview-page {

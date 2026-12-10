@@ -9,16 +9,16 @@
 }
 .form-views button {
   border: 1px solid var(--border, #dadce0);
-  background: #fff;
+  background: var(--surface);
   border-radius: 999px;
   padding: 8px 14px;
   font: inherit;
   cursor: pointer;
 }
 .form-views button.selected {
-  background: #f3e8fd;
+  background: rgba(167, 139, 250, 0.16);
   border-color: #7b1fa2;
-  color: #6a1b9a;
+  color: var(--accent-text);
 }
 .form-question,
 .form-respond fieldset {
@@ -111,14 +111,14 @@
   color: var(--text-muted, #5f6368);
 }
 .form-error {
-  color: #b3261e;
+  color: var(--danger-text);
   margin: 0;
 }
 .sign-up-page {
   min-height: 100vh;
   box-sizing: border-box;
   padding: 48px 24px 80px;
-  background: #fff;
+  background: var(--surface);
 }
 .sign-up-page h1 {
   font-size: 28px;

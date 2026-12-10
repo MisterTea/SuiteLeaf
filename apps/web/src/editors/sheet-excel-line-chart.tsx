@@ -51,7 +51,8 @@ export function ExcelLineChart({
       height="100%"
       viewBox={`0 0 ${w} ${h}`}
       style={{
-        background: "white",
+        background: "var(--surface, white)",
+        color: "var(--text-primary, #202124)",
         fontFamily: "Calibri",
         fontSize: 12,
       }}
@@ -212,18 +213,24 @@ function BinaryLineChart({
     ) : null;
   return (
     <svg
+      className="excel-line-chart"
       width="100%"
       height="100%"
       viewBox={`0 0 ${w} ${h}`}
       aria-label={chart.title}
-      style={{ background: "white", fontSize: 11, fontFamily: "sans-serif" }}
+      style={{
+        background: "var(--surface, white)",
+        color: "var(--text-primary, #202124)",
+        fontSize: 11,
+        fontFamily: "sans-serif",
+      }}
     >
       <rect
         x={0.5}
         y={0.5}
         width={w - 1}
         height={h - 1}
-        fill="white"
+        fill="var(--surface, white)"
         stroke="#808080"
       />
       <text

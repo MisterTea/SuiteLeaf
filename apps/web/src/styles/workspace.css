@@ -207,7 +207,7 @@
   color: var(--text-primary);
 }
 .menu-trigger:focus-visible {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 .menu-content.menu-parked {
@@ -590,10 +590,10 @@
   pointer-events: none;
 }
 .sheets-editor.view-locked [data-u-comp="formula-bar"] {
-  background: #f1f3f4 !important;
+  background: var(--surface-hover) !important;
 }
 .sheets-editor.view-locked [data-u-comp="defined-name"] {
-  background: #fff !important;
+  background: var(--surface) !important;
 }
 .sheet-host [data-u-comp="formula-editor"][data-view-locked] {
   opacity: 0.4;
@@ -607,10 +607,10 @@
   flex-shrink: 0;
   margin: 0 16px 6px;
   padding: 4px 6px 4px 12px;
-  border: 1px solid #c4d7f5;
+  border: 1px solid var(--accent-border);
   border-radius: 8px;
-  background: #e8f0fe;
-  color: #174ea6;
+  background: var(--accent-bg);
+  color: var(--accent-text);
   font-family: var(--font-google);
   font-size: 13px;
 }
@@ -620,8 +620,8 @@
 }
 .filter-view-bar button {
   border: 0;
-  background: #fff;
-  color: #174ea6;
+  background: var(--surface);
+  color: var(--accent-text);
   border-radius: 12px;
   padding: 4px 10px;
   font-size: 12px;
@@ -674,4 +674,63 @@
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.workspace-folder-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  max-width: 180px;
+  flex-shrink: 0;
+}
+.workspace-folder-crumb span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-folder-crumb:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+@media (max-width: 640px) {
+  .workspace-folder-crumb {
+    max-width: 104px;
+    font-size: 11px;
+    padding: 2px 7px;
+  }
+}
+@media (max-width: 480px) {
+  .workspace-folder-crumb {
+    display: none;
+  }
+}
+
+.workspace-star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.workspace-star-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.workspace-star-btn.starred {
+  color: #f59e0b;
 }

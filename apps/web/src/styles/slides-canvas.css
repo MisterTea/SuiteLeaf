@@ -126,7 +126,7 @@
     padding: 12px 10px;
   }
   .slide-stage-viewport.is-editing-text {
-    background: #f1f3f7;
+    background: var(--slides-stage-bg);
     transition: background-color 0.25s ease;
   }
   /* Focus the remaining viewport on the text being edited when the mobile
@@ -394,9 +394,9 @@
   line-height: 1.6;
 }
 .marp-ace-editor .ace_gutter {
-  background: #f8fafc;
-  color: #94a3b8;
-  border-right: 1px solid var(--border, #e5e7eb);
+  background: var(--bg-app);
+  color: var(--text-muted);
+  border-right: 1px solid var(--border);
   padding-right: 2px;
 }
 .marp-ace-editor .ace_gutter-cell {
@@ -404,8 +404,8 @@
   padding-right: 10px;
 }
 .marp-ace-editor .ace_gutter-active-line {
-  background: #edf2f7;
-  color: #1e293b;
+  background: var(--surface-hover);
+  color: var(--text-primary);
   font-weight: 600;
 }
 .marp-ace-editor .ace_active-line {
@@ -880,16 +880,16 @@
 }
 .word-art-dialog .floating-field select {
   width: 100%;
-  border: 1px solid #747775;
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 9px 12px;
   font-size: 13px;
-  color: #1f1f1f;
-  background: #fff;
+  color: var(--text-primary);
+  background: var(--input-bg);
 }
 .word-art-dialog .floating-field select:focus {
-  border-color: #1a73e8;
-  box-shadow: 0 0 0 1px #1a73e8;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
   outline: none;
 }
 .slide-element.slide-image {

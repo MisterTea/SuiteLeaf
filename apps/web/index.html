@@ -3,7 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#1b604a" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#1b604a" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#18191c" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem("suiteleaf_theme_mode") || "system";
+          var dark =
+            mode === "dark" ||
+            (mode === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var root = document.documentElement;
+          root.dataset.theme = dark ? "dark" : "light";
+          root.dataset.themeMode = mode;
+          root.classList.add(dark ? "dark-theme" : "light-theme");
+          if (dark) root.classList.add("univer-dark");
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />

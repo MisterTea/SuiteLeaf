@@ -39,8 +39,8 @@
   width: auto;
   padding: 6px 10px;
   border-radius: 999px;
-  background: #fff;
-  color: #174ea6;
+  background: var(--surface);
+  color: var(--accent-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -48,7 +48,7 @@
 .doc-comment-add:hover,
 .doc-comment-card button:hover,
 .doc-comment-panel button:hover {
-  background: #e8f0fe;
+  background: var(--accent-bg);
 }
 .doc-comment-card {
   padding: 10px 12px 8px;
@@ -56,7 +56,7 @@
   line-height: 1.4;
 }
 .doc-comment-card.is-active {
-  border-color: #1a73e8;
+  border-color: var(--accent);
   box-shadow: 0 0 0 1px #1a73e8;
 }
 .doc-comment-card.is-resolved {
@@ -67,13 +67,13 @@
   margin: 0 0 8px;
   padding: 4px 6px;
   border-radius: 6px;
-  background: #fff4c2;
-  color: #3c4043;
+  background: var(--warning-bg);
+  color: var(--text-primary);
   font-size: 12px;
 }
 .doc-comment-deleted {
-  background: #f1f3f4;
-  color: #5f6368;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
   font-style: italic;
 }
 .doc-comment-message p {
@@ -127,11 +127,11 @@
 }
 .doc-comment-card textarea:focus,
 .doc-comment-name input:focus {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   border-color: transparent;
 }
 .doc-comment-error {
-  color: #c5221f;
+  color: var(--danger-text);
 }
 .doc-comment-actions {
   display: flex;
@@ -144,7 +144,7 @@
 .doc-comment-jump {
   border: 0;
   background: transparent;
-  color: #174ea6;
+  color: var(--accent-text);
   font-weight: 600;
   border-radius: 8px;
   padding: 4px 8px;
@@ -157,7 +157,7 @@
 }
 .doc-comment-actions button[aria-label="Resolve"] {
   background: transparent;
-  color: #188038;
+  color: var(--success-text);
   margin-right: auto;
   padding: 4px;
 }
@@ -167,7 +167,7 @@
   justify-content: space-between;
   gap: 8px;
   margin: 0;
-  color: #137333;
+  color: var(--success-text);
   font-weight: 600;
 }
 .doc-comment-tabs {
@@ -178,7 +178,7 @@
   margin: 0 16px 8px;
   padding: 2px;
   border-radius: 999px;
-  background: #f1f3f4;
+  background: var(--surface-hover);
 }
 .doc-comment-tabs button {
   flex: 1;
@@ -190,8 +190,8 @@
   cursor: pointer;
 }
 .doc-comment-tabs button[aria-selected="true"] {
-  background: #fff;
-  color: #174ea6;
+  background: var(--surface);
+  color: var(--accent-text);
   box-shadow: 0 1px 2px rgba(60, 64, 67, 0.2);
 }
 .doc-comment-panel-card {
@@ -208,8 +208,8 @@
 }
 .comment-anchor,
 .comment-draft {
-  background: #fff2a8;
-  border-bottom: 2px solid #f9ab00;
+  background: var(--warning-bg);
+  border-bottom: 2px solid var(--google-yellow);
   border-radius: 2px;
 }
 .comment-anchor.is-resolved {
@@ -236,12 +236,12 @@
   line-height: 1.45;
 }
 .doc-mention-field:focus {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   border-color: transparent;
 }
 .doc-mention-field.is-empty::before {
   content: attr(data-placeholder);
-  color: #80868b;
+  color: var(--text-muted);
   pointer-events: none;
 }
 .doc-mention {
@@ -249,8 +249,8 @@
   padding: 0 6px;
   margin: 0 1px;
   border-radius: 999px;
-  background: #e8f0fe;
-  color: #174ea6;
+  background: var(--accent-bg);
+  color: var(--accent-text);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -260,7 +260,7 @@
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 4px 12px rgba(60, 64, 67, 0.15);
 }
 .doc-comment-card .doc-mention-list button {
@@ -280,7 +280,7 @@
 }
 .doc-comment-card .doc-mention-list button[aria-selected="true"],
 .doc-comment-card .doc-mention-list button:hover {
-  background: #e8f0fe;
+  background: var(--accent-bg);
 }
 .doc-mention-list small {
   color: var(--text-secondary);
@@ -288,7 +288,7 @@
   font-weight: 500;
 }
 .doc-comment-card.is-for-you {
-  border-color: #188038;
+  border-color: var(--success-text);
   box-shadow: 0 0 0 2px #188038;
 }
 .doc-mention-flag {
@@ -296,8 +296,8 @@
   margin: 0 0 8px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #e6f4ea;
-  color: #137333;
+  background: var(--success-bg);
+  color: var(--success-text);
   font-size: 12px;
   font-weight: 700;
 }

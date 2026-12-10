@@ -265,3 +265,109 @@
   color: var(--text-primary);
 }
 
+
+/* Docs rich content fidelity in dark mode: keep highlights, inline code, and quotes readable. */
+@media screen {
+  :root.dark-theme .document-content mark,
+  :root[data-theme="dark"] .document-content mark {
+    color: #111827;
+    border-radius: 2px;
+    padding-inline: 2px;
+  }
+  :root.dark-theme .document-content code,
+  :root[data-theme="dark"] .document-content code {
+    background: var(--code-bg);
+    color: var(--doc-ink);
+    border-radius: 4px;
+    padding: 1px 4px;
+  }
+  :root.dark-theme .document-content blockquote,
+  :root[data-theme="dark"] .document-content blockquote {
+    border-left: 3px solid var(--doc-rule);
+    padding-left: 12px;
+    color: var(--doc-muted);
+  }
+}
+
+/* Sheets embedded charts & imported Excel charts in dark mode. */
+:root.dark-theme .suiteleaf-chart,
+:root[data-theme="dark"] .suiteleaf-chart {
+  background: var(--surface);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+:root.dark-theme .suiteleaf-chart .recharts-text,
+:root[data-theme="dark"] .suiteleaf-chart .recharts-text {
+  fill: var(--text-secondary);
+}
+:root.dark-theme .suiteleaf-chart .recharts-cartesian-grid line,
+:root[data-theme="dark"] .suiteleaf-chart .recharts-cartesian-grid line {
+  stroke: var(--border);
+}
+:root.dark-theme .suiteleaf-chart .recharts-default-tooltip,
+:root[data-theme="dark"] .suiteleaf-chart .recharts-default-tooltip {
+  background-color: var(--dialog-bg) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+:root.dark-theme .excel-line-chart,
+:root[data-theme="dark"] .excel-line-chart {
+  background: var(--surface) !important;
+  color: var(--text-primary);
+}
+:root.dark-theme .excel-line-chart text,
+:root[data-theme="dark"] .excel-line-chart text {
+  fill: var(--text-primary);
+}
+
+/* Ensure native <option> popups match dark mode on Windows/Linux browsers. */
+:root.dark-theme select option,
+:root[data-theme="dark"] select option {
+  background-color: var(--dialog-bg);
+  color: var(--text-primary);
+}
+
+/* Imported Word/pasted content often sets explicit black text; keep it legible on dark paper. */
+@media screen {
+  :root.dark-theme .document-content [style*="color: #000000"],
+  :root[data-theme="dark"] .document-content [style*="color: #000000"],
+  :root.dark-theme .document-content [style*="color:#000000"],
+  :root[data-theme="dark"] .document-content [style*="color:#000000"],
+  :root.dark-theme .document-content [style*="color: #000;"],
+  :root[data-theme="dark"] .document-content [style*="color: #000;"],
+  :root.dark-theme .document-content [style*="color: rgb(0, 0, 0)"],
+  :root[data-theme="dark"] .document-content [style*="color: rgb(0, 0, 0)"],
+  :root.dark-theme .document-content [style*="color: rgb(32, 33, 36)"],
+  :root[data-theme="dark"] .document-content [style*="color: rgb(32, 33, 36)"],
+  :root.dark-theme .document-content [style*="color: #202124"],
+  :root[data-theme="dark"] .document-content [style*="color: #202124"],
+  :root.dark-theme .document-content [style*="color: #1f1f1f"],
+  :root[data-theme="dark"] .document-content [style*="color: #1f1f1f"],
+  :root.dark-theme .document-content [style*="color: black"],
+  :root[data-theme="dark"] .document-content [style*="color: black"] {
+    color: var(--doc-ink) !important;
+  }
+  :root.dark-theme .document-content .doc-text-box,
+  :root[data-theme="dark"] .document-content .doc-text-box,
+  :root.dark-theme .document-content .doc-shape,
+  :root[data-theme="dark"] .document-content .doc-shape {
+    border-color: var(--doc-rule);
+    color: var(--doc-ink);
+  }
+}
+
+/* Neutralize explicit pasted/imported white background-color on dark Docs paper. */
+@media screen {
+  :root.dark-theme .document-content [style*="background-color: #ffffff"],
+  :root[data-theme="dark"] .document-content [style*="background-color: #ffffff"],
+  :root.dark-theme .document-content [style*="background-color:#ffffff"],
+  :root[data-theme="dark"] .document-content [style*="background-color:#ffffff"],
+  :root.dark-theme .document-content [style*="background-color: #fff"],
+  :root[data-theme="dark"] .document-content [style*="background-color: #fff"],
+  :root.dark-theme .document-content [style*="background-color: white"],
+  :root[data-theme="dark"] .document-content [style*="background-color: white"],
+  :root.dark-theme .document-content [style*="background-color: rgb(255, 255, 255)"],
+  :root[data-theme="dark"] .document-content [style*="background-color: rgb(255, 255, 255)"] {
+    background-color: transparent !important;
+  }
+}

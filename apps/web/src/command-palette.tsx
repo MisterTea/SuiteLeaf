@@ -108,11 +108,12 @@ export function useRegisterCommand(command: CommandRegistration | null) {
 
 export function MenuSearchPill() {
   const { openSearch } = useCommandPalette();
+  const shortcutHint = isMacPlatform() ? "Option+/" : "Alt+/";
   return (
     <button
       type="button"
       className="menu-search-pill"
-      title="Search the menus (Option+/)"
+      title={`Search the menus (${shortcutHint})`}
       aria-label="Menus"
       onClick={openSearch}
     >

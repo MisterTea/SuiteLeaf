@@ -152,6 +152,7 @@ function create() {
       },
       protocol: { registerSchemesAsPrivileged: vi.fn() },
       shell: { openExternal: vi.fn(async () => {}) },
+      nativeTheme: { shouldUseDarkColors: false },
       nativeImage: {
         createFromPath: vi.fn((path: string) => ({
           isEmpty: () => !path,

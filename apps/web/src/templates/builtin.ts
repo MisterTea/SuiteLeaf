@@ -19,6 +19,7 @@ type Style = {
   bl?: number;
   fs?: number;
   ht?: number;
+  cl?: { rgb: string };
   bg?: { rgb: string };
   n?: { pattern: string };
 };
@@ -28,8 +29,8 @@ type CellInput =
   | { f: string; s?: Style }
   | { v: string | number; s?: Style };
 
-const head: Style = { bl: 1, bg: { rgb: "#e6f4ea" } };
-const title: Style = { bl: 1, fs: 18, bg: { rgb: "#e6f4ea" } };
+const head: Style = { bl: 1, bg: { rgb: "#e6f4ea" }, cl: { rgb: "#0f5132" } };
+const title: Style = { bl: 1, fs: 18, bg: { rgb: "#e6f4ea" }, cl: { rgb: "#0f5132" } };
 const money: Style = { n: { pattern: '"$"#,##0.00' }, ht: 3 };
 const moneyBold: Style = { ...money, bl: 1 };
 const percent: Style = { n: { pattern: "0%" }, ht: 3, bl: 1 };

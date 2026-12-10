@@ -33,7 +33,7 @@
 }
 .command-search input:focus,
 .command-shortcuts input:focus {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   border-color: transparent;
 }
 .command-search ul {
@@ -80,7 +80,7 @@
   white-space: nowrap;
 }
 .command-reason {
-  color: #8a5a00;
+  color: var(--warning-text);
   font-size: 12px;
   text-align: end;
   max-width: 46%;

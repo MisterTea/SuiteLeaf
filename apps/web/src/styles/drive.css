@@ -79,7 +79,7 @@
 }
 .sort-order input,
 .sort-range-dialog .checkbox-row input {
-  accent-color: #1a73e8;
+  accent-color: var(--accent);
 }
 .sort-add-rule {
   align-self: flex-start;
@@ -584,7 +584,7 @@
   background: var(--sidebar-selected, #e8f0fe);
 }
 .drive-row.just-edited {
-  background: #e8f0fe;
+  background: var(--accent-bg);
 }
 .drive-item {
   flex: 1;

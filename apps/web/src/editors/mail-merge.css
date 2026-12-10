@@ -1,6 +1,6 @@
 .merge-note {
   margin: 0;
-  color: #5f6368;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -13,7 +13,7 @@
 .merge-sheets legend {
   font-size: 12px;
   font-weight: 600;
-  color: #3c4043;
+  color: var(--text-primary);
   margin-bottom: 6px;
 }
 .merge-sheet-list {
@@ -42,15 +42,15 @@
 .label-sheet {
   position: relative;
   margin-top: 8px;
-  background: #fff;
-  border: 1px solid #dadce0;
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 .label-slot {
   position: absolute;
   box-sizing: border-box;
   overflow: hidden;
   padding: 2px 4px;
-  border: 1px solid #e0e0e0;
+  border: 1px solid var(--border);
   font-size: 8px;
   line-height: 1.2;
 }
@@ -60,16 +60,16 @@
   white-space: nowrap;
 }
 .merge-sheet-place {
-  color: #5f6368;
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.3;
 }
 .merge-sheet-list label:hover,
 .merge-sheet-list label:has(input:checked) {
-  background: #e8f0fe;
+  background: var(--accent-bg);
 }
 .merge-empty {
   margin: 0;
-  color: #5f6368;
+  color: var(--text-secondary);
   font-size: 13px;
 }

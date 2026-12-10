@@ -10,11 +10,11 @@
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 248px);
-  background: #fff;
-  border: 1px solid #dadce0;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 1px 3px rgba(60, 64, 67, 0.18);
-  color: #202124;
+  color: var(--text-primary);
 }
 .doc-citations-panel[hidden] {
   display: none;
@@ -27,7 +27,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #e1e3e1;
+  border-bottom: 1px solid var(--border);
 }
 .doc-citations-head h2 {
   margin: 0;
@@ -50,18 +50,18 @@
 .doc-citations-styles button,
 .doc-citations-kinds button {
   flex: 1;
-  border: 1px solid #dadce0;
-  background: #fff;
+  border: 1px solid var(--border);
+  background: var(--surface);
   border-radius: 8px;
   padding: 6px 8px;
   font-size: 13px;
-  color: #202124;
+  color: var(--text-primary);
 }
 .doc-citations-styles button.is-selected,
 .doc-citations-kinds button.is-selected {
-  background: #e8f0fe;
-  border-color: #1a73e8;
-  color: #174ea6;
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .doc-citations-hint,
@@ -70,7 +70,7 @@
   margin: 8px 0 0;
   font-size: 12px;
   line-height: 1.4;
-  color: #5f6368;
+  color: var(--text-secondary);
 }
 .doc-citations-primary,
 .doc-citations-cite,
@@ -108,18 +108,18 @@
   display: grid;
   gap: 4px;
   font-size: 12px;
-  color: #5f6368;
+  color: var(--text-secondary);
 }
 .doc-citations-form input,
 .doc-citation-year input {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 8px;
   font: inherit;
   font-size: 13px;
-  color: #202124;
+  color: var(--text-primary);
 }
 .doc-citations-form-actions .doc-citations-primary {
   margin-top: 0;
@@ -128,7 +128,7 @@
 .doc-citations-icon {
   border: 0;
   background: transparent;
-  color: #5f6368;
+  color: var(--text-secondary);
   font-size: 12px;
   padding: 4px 6px;
   border-radius: 6px;
@@ -136,11 +136,11 @@
 .doc-citations-quiet:hover,
 .doc-citations-icon:hover,
 .doc-citations-cite:hover {
-  background: #f1f3f4;
+  background: var(--surface-hover);
 }
 .doc-citations-error {
   margin: 0;
-  color: #c5221f;
+  color: var(--danger-text);
   font-size: 12px;
 }
 .doc-citations-list {
@@ -151,14 +151,14 @@
   gap: 8px;
 }
 .doc-citation-source {
-  border: 1px solid #e1e3e1;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 8px 10px;
 }
 .doc-citation-source.is-selected {
-  border-color: #1a73e8;
+  border-color: var(--accent);
   box-shadow: 0 0 0 1px #1a73e8;
-  background: #f8fbff;
+  background: var(--bg-app);
 }
 .doc-citation-source p {
   margin: 2px 0 0;
@@ -171,9 +171,9 @@
   justify-content: space-between;
 }
 .doc-citations-cite {
-  border: 1px solid #1a73e8;
-  background: #fff;
-  color: #174ea6;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent-text);
   border-radius: 999px;
   padding: 4px 12px;
   font-size: 13px;
@@ -187,27 +187,27 @@
 .doc-citation-source-foot {
   justify-content: space-between;
   margin-top: 4px;
-  color: #5f6368;
+  color: var(--text-secondary);
   font-size: 12px;
 }
 .doc-citations-footer {
-  border-top: 1px solid #e1e3e1;
+  border-top: 1px solid var(--border);
 }
 .doc-citations-footer .doc-citations-hint {
   margin-top: 8px;
 }
 .document-content .doc-citation {
-  color: #174ea6;
+  color: var(--accent-text);
   cursor: pointer;
   border-radius: 2px;
 }
 .document-content .doc-citation.is-selected {
-  background: #e8f0fe;
+  background: var(--accent-bg);
 }
 .document-content .doc-bibliography {
   margin-top: 18pt;
   padding-top: 8pt;
-  border-top: 1px solid #dadce0;
+  border-top: 1px solid var(--border);
 }
 .document-content .doc-bib-title {
   font-size: 14pt;
@@ -222,7 +222,7 @@
 }
 .document-content .doc-bib-empty {
   margin: 0;
-  color: #5f6368;
+  color: var(--text-secondary);
 }
 @media (max-width: 900px) {
   .document-stage.with-citations {

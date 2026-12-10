@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Download, LogIn, RefreshCw, Settings } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { ArrowLeft, Code2, Download, FolderPlus, LogIn, Monitor, Moon, RefreshCw, Settings, Sun } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { AndroidUpdateInfo, DesktopUpdateStatus, DocumentScanProgress, DocumentScanStatus, GoogleDriveStatus } from "@suiteleaf/core";
 import { AssistantOptIn, AssistantProviderSettings } from "./ai/assistant-settings";
 import { AndroidAiSettings } from "./android/AndroidAiSettings";
 import { ConnectDialog } from "./drive/SignIn";
 import { useMode } from "./mode";
+import { useTheme, type ThemeMode } from "./theme";
+import {
+  createSampleDocumentsAtRoot,
+  SHOWCASE_SAMPLE_DOCUMENTS,
+} from "./sample-documents";
+import { message } from "./error-message";
 
 function countLabel(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -35,6 +41,40 @@ export function SettingsButton() {
     >
       <Settings size={18} aria-hidden="true" />
     </button>
+  );
+}
+
+function AppearanceSection() {
+  const { mode, setThemeMode } = useTheme();
+  const options: { id: ThemeMode; label: string; icon: typeof Monitor }[] = [
+    { id: "system", label: "System", icon: Monitor },
+    { id: "light", label: "Light", icon: Sun },
+    { id: "dark", label: "Dark", icon: Moon },
+  ];
+  return (
+    <section className="settings-card" aria-labelledby="appearance-title">
+      <h2 id="appearance-title">Appearance</h2>
+      <p>Choose how SuiteLeaf looks on this device.</p>
+      <div
+        className="settings-theme-group"
+        role="radiogroup"
+        aria-label="Theme"
+      >
+        {options.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={mode === id}
+            className={`settings-theme-option${mode === id ? " active" : ""}`}
+            onClick={() => setThemeMode(id)}
+          >
+            <Icon size={15} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -141,10 +181,100 @@ function UpdatesSection() {
   );
 }
 
+type SettingsTab = "general" | "developer";
+
+const SAMPLE_KIND_LABEL: Record<string, string> = {
+  doc: "Doc",
+  sheet: "Sheet",
+  slide: "Slide",
+  drawing: "Drawing",
+  form: "Form",
+};
+
+function DeveloperSettings({ cluster }: { cluster: boolean }) {
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const [createdCount, setCreatedCount] = useState<number | null>(null);
+  const [sampleError, setSampleError] = useState("");
+
+  const handleCreateSamples = () => {
+    setCreating(true);
+    setSampleError("");
+    setCreatedCount(null);
+    void createSampleDocumentsAtRoot(cluster)
+      .then((created) => {
+        setCreatedCount(created.length);
+      })
+      .catch((err) => {
+        setSampleError(message(err));
+      })
+      .finally(() => {
+        setCreating(false);
+      });
+  };
+
+  return (
+    <section
+      className="settings-card"
+      aria-labelledby="developer-samples-title"
+    >
+      <h2 id="developer-samples-title">Sample documents</h2>
+      <p>
+        Generate a curated showcase of SuiteLeaf documents at the root of
+        SuiteDrive to explore Docs, Sheets, Slides, and Drawings.
+      </p>
+      <ul className="settings-sample-list">
+        {SHOWCASE_SAMPLE_DOCUMENTS.map((sample) => (
+          <li key={sample.id} className="settings-sample-item">
+            <span className={`settings-sample-badge kind-${sample.kind}`}>
+              {SAMPLE_KIND_LABEL[sample.kind] ?? sample.kind}
+            </span>
+            <div className="settings-sample-meta">
+              <strong>{sample.title}</strong>
+              <span>{sample.summary}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {createdCount !== null ? (
+        <p className="settings-sample-status" role="status">
+          Created {countLabel(createdCount, "sample document")} at the root of
+          SuiteDrive.
+        </p>
+      ) : null}
+      {sampleError ? <p role="alert">{sampleError}</p> : null}
+      <div className="settings-actions">
+        <button
+          type="button"
+          disabled={creating}
+          onClick={handleCreateSamples}
+        >
+          <FolderPlus size={14} aria-hidden="true" />
+          {creating ? "Creating sample documents…" : "Create sample documents"}
+        </button>
+        {createdCount !== null ? (
+          <button type="button" onClick={() => navigate("/")}>
+            Open SuiteDrive
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const { mode, locked } = useMode();
   const cluster = mode.kind === "cluster";
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: SettingsTab =
+    searchParams.get("tab") === "developer" ? "developer" : "general";
+  const setActiveTab = (next: SettingsTab) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "general") params.delete("tab");
+    else params.set("tab", next);
+    setSearchParams(params, { replace: true });
+  };
   const [directory, setDirectory] = useState("");
   const [error, setError] = useState("");
   const [choosing, setChoosing] = useState(false);
@@ -227,6 +357,60 @@ export function SettingsPage() {
         </button>
         <h1>Settings</h1>
       </header>
+      <div
+        className="settings-tabs"
+        role="tablist"
+        aria-label="Settings sections"
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            event.preventDefault();
+            const next: SettingsTab =
+              activeTab === "general" ? "developer" : "general";
+            setActiveTab(next);
+            document.getElementById(`settings-tab-${next}`)?.focus();
+          }
+        }}
+      >
+        <button
+          type="button"
+          id="settings-tab-general"
+          role="tab"
+          aria-selected={activeTab === "general"}
+          aria-controls="settings-panel-general"
+          className="settings-tab"
+          onClick={() => setActiveTab("general")}
+        >
+          <Settings size={15} aria-hidden="true" />
+          General
+        </button>
+        <button
+          type="button"
+          id="settings-tab-developer"
+          role="tab"
+          aria-selected={activeTab === "developer"}
+          aria-controls="settings-panel-developer"
+          className="settings-tab"
+          onClick={() => setActiveTab("developer")}
+        >
+          <Code2 size={15} aria-hidden="true" />
+          Developer
+        </button>
+      </div>
+      {activeTab === "developer" ? (
+        <div
+          id="settings-panel-developer"
+          role="tabpanel"
+          aria-labelledby="settings-tab-developer"
+        >
+          <DeveloperSettings cluster={cluster} />
+        </div>
+      ) : (
+      <div
+        id="settings-panel-general"
+        role="tabpanel"
+        aria-labelledby="settings-tab-general"
+      >
+      <AppearanceSection />
       {isAndroid ? (
         <AndroidAiSettings />
       ) : (
@@ -480,6 +664,8 @@ export function SettingsPage() {
           </div>
         </section>
       ) : null}
+      </div>
+      )}
     </main>
   );
 }

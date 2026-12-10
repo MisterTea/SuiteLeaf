@@ -95,7 +95,7 @@ export function useTheme() {
       };
     },
     () => currentThemeMode,
-    () => "system",
+    () => "system" as ThemeMode,
   );
 
   const [systemDark, setSystemDark] = useState(getSystemPrefersDark);

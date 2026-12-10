@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { MoreHorizontal, Search } from "lucide-react";
+import { MoreHorizontal, Search, X } from "lucide-react";
 import {
   nativeFilename,
   type SuiteFile,
@@ -52,7 +52,12 @@ export function useTemplates() {
 function matches(entry: TemplateEntry, query: string, kind: string) {
   if (kind && entry.info.kind !== kind) return false;
   const q = query.trim().toLowerCase();
-  return !q || entry.info.name.toLowerCase().includes(q);
+  if (!q) return true;
+  return (
+    entry.info.name.toLowerCase().includes(q) ||
+    entry.info.description.toLowerCase().includes(q) ||
+    (kindLabel[entry.info.kind] ?? "").toLowerCase().includes(q)
+  );
 }
 
 function TemplateCard({
@@ -200,6 +205,16 @@ export function TemplateGallery() {
               if (e.key === "Escape") setQuery("");
             }}
           />
+          {query ? (
+            <button
+              type="button"
+              className="search-clear-btn"
+              aria-label="Clear template search"
+              onClick={() => setQuery("")}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          ) : null}
         </label>
       </header>
       <div className="template-gallery-body">
@@ -209,6 +224,31 @@ export function TemplateGallery() {
           Look first. A file is created only when you choose Use template, and
           it works with no connection and no account.
         </p>
+        <div
+          className="template-kind-chips"
+          role="tablist"
+          aria-label="Filter templates by type"
+        >
+          {(
+            [
+              ["", "All"],
+              ["doc", "Documents"],
+              ["sheet", "Spreadsheets"],
+              ["slide", "Presentations"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value || "all"}
+              type="button"
+              role="tab"
+              aria-selected={filtered === value}
+              className={`type-filter-chip${filtered === value ? " active" : ""}`}
+              onClick={() => setParams(value ? { kind: value } : {})}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         {filtered ? (
           <p className="template-filter">
             Showing {groupLabel[filtered].toLowerCase()}.
@@ -222,7 +262,7 @@ export function TemplateGallery() {
           <div className="empty">
             <Search size={30} />
             <h3>No templates match “{query.trim()}”</h3>
-            <p>Search looks at template names.</p>
+            <p>Search looks at template names, descriptions, and types.</p>
           </div>
         ) : (
           <>

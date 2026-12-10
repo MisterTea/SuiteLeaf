@@ -472,8 +472,8 @@
   }
   .sheets-toolbar .font-popover[open] > .font-popover-panel,
   .slides-toolbar .font-popover[open] > .font-popover-panel {
-    background: #edf2fa;
-    color: #1f1f1f;
+    background: var(--surface-muted);
+    color: var(--text-primary);
   }
   .toolbar:has(.font-popover[open]),
   .sheets-toolbar:has(.font-popover[open]),
@@ -554,7 +554,7 @@
     height: 4px;
     margin: 2px auto 8px;
     border-radius: 4px;
-    background: #c4c7c5;
+    background: var(--surface-hover);
   }
   .table-context-menu,
   .slide-context-menu {

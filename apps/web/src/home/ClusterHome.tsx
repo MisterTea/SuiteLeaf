@@ -14,6 +14,7 @@ import { useAgentHost } from "../ai/host";
 import { InstallButton } from "../InstallButton";
 import { AiButton } from "../ai/AgentSidebar";
 import { SettingsButton } from "../document-settings";
+import { ThemeToggleButton } from "../ThemeToggleButton";
 import { driveSnapshot, driveTools, type DriveAgentContext } from "../ai/tools/cluster";
 import { assertDriveCreation } from "../ai/tools/file-authorization";
 import {
@@ -27,6 +28,7 @@ import { message } from "../error-message";
 import { driveFileDrop } from "./drive-file-drop";
 import { ImportButton } from "./ImportButton";
 import { ErrorBanner, Logo, NewMenu } from "./home-parts";
+import { HomeCommandPalette } from "./HomeCommandPalette";
 import { useDesktopTabTitle } from "../desktop-tab-bar";
 
 export function MailLink() {
@@ -176,6 +178,7 @@ export function ClusterHome({ serverUrl }: { serverUrl: string }) {
       className="home cluster-home"
       {...driveFileDrop(dropImporter)}
     >
+      <HomeCommandPalette onCreate={make} />
       <header className="cluster-menubar" aria-label="SuiteDrive navigation">
         <Logo />
         <nav className="cluster-menubar-nav" aria-label="Workspace">
@@ -183,6 +186,7 @@ export function ClusterHome({ serverUrl }: { serverUrl: string }) {
           <AdminLink cluster role={session?.user.role} />
         </nav>
         <div className="cluster-menubar-actions">
+          <ThemeToggleButton />
           <SettingsButton />
           <AccountChip serverUrl={serverUrl} onError={setError} />
         </div>
@@ -190,6 +194,13 @@ export function ClusterHome({ serverUrl }: { serverUrl: string }) {
       <main className="home-main">
         <div className="home-new">
           <NewMenu onCreate={make} folder={folderName} />
+          <button
+            type="button"
+            className="start-from-template"
+            onClick={() => navigate("/templates")}
+          >
+            Start from template
+          </button>
           {folderName ? <span className="home-new-where">In {folderName}</span> : null}
         </div>
         <ErrorBanner error={error} onDismiss={() => setError("")} />

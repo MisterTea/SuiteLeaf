@@ -24,7 +24,7 @@
   color: var(--toolbar-active-text);
 }
 .mode-switch.suggesting {
-  border-color: #137333;
+  border-color: var(--success-text);
 }
 .mode-switch.suggesting button[aria-pressed="true"] {
   background: #137333;
@@ -64,10 +64,10 @@
   color: #0b8043;
   text-decoration: underline;
   text-decoration-color: #0b8043;
-  background: #e6f4ea;
+  background: var(--success-bg);
 }
 .suggestion-delete {
-  color: #c5221f;
+  color: var(--danger-text);
   text-decoration: line-through;
   text-decoration-thickness: 2px;
 }
@@ -94,7 +94,7 @@
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface);
   font-size: 13px;
   font-weight: 600;
 }
@@ -110,9 +110,9 @@
   margin-bottom: 8px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-left: 3px solid #137333;
+  border-left: 3px solid var(--success-text);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 1px 4px rgba(60, 64, 67, 0.16);
   font-size: 13px;
 }
@@ -138,16 +138,16 @@
   justify-content: center;
   border: 1px solid var(--border);
   border-radius: 50%;
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
 .suggestion-card-actions button:first-child:hover {
-  background: #e6f4ea;
-  border-color: #137333;
+  background: var(--success-bg);
+  border-color: var(--success-text);
 }
 .suggestion-card-actions button:last-child:hover {
-  background: #fce8e6;
-  border-color: #c5221f;
+  background: var(--danger-bg);
+  border-color: var(--danger-text);
 }
 .suggestion-preview-banner {
   position: fixed;

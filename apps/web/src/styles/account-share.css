@@ -16,7 +16,7 @@
 .account-error {
   margin: 0;
   font-size: 11px;
-  color: #963b21;
+  color: var(--danger-text);
 }
 .account-avatar {
   display: grid;

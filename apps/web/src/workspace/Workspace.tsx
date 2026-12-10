@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useWorkspaceViewport } from "./workspace-viewport";
 import { Link } from "react-router-dom";
 import {
@@ -6,10 +6,14 @@ import {
   ArrowLeft,
   CircleAlert,
   Clock,
+  FolderOpen,
   MessageSquare,
   Download,
   Share2,
+  Star,
 } from "lucide-react";
+import { folderName, folderOfPath } from "../local-folders";
+import { starRecord } from "../library-trash";
 import { extensionFor, nativeFilename } from "@suiteleaf/core";
 import { storage } from "../storage";
 import { uploadQueue } from "../upload-queue";
@@ -63,6 +67,16 @@ export function Workspace() {
   const [statusTarget, setStatusTarget] = useState<HTMLDivElement | null>(null);
   const [commentsFile, setCommentsFile] = useState<string | null>(null);
   const [savingBeforeBack, setSavingBeforeBack] = useState(false);
+  const [localDocsRoot, setLocalDocsRoot] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    void window.suiteleaf?.getDocumentsDirectory?.().then((dir) => {
+      if (!cancelled && dir) setLocalDocsRoot(dir);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const openSavingPopover = useCallback((element: HTMLDivElement | null) => {
     element?.showPopover?.();
   }, []);
@@ -212,6 +226,38 @@ export function Workspace() {
                 readOnly={!canEdit}
                 onChange={(e) => changeTitle(e.target.value)}
               />
+              {!record.drive ? (
+                <button
+                  type="button"
+                  className={`workspace-star-btn${record.starred ? " starred" : ""}`}
+                  aria-label={record.starred ? "Unstar file" : "Star file"}
+                  aria-pressed={!!record.starred}
+                  title={record.starred ? "Remove from Starred" : "Add to Starred"}
+                  onClick={() => {
+                    const next = starRecord(record, !record.starred);
+                    setRecord(next);
+                    void storage.save(next).then(() => {
+                      window.dispatchEvent(new Event("suiteleaf:library-changed"));
+                    });
+                  }}
+                >
+                  <Star
+                    size={16}
+                    fill={record.starred ? "currentColor" : "none"}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : null}
+              {!record.drive && record.path && folderOfPath(record.path, localDocsRoot) ? (
+                <Link
+                  className="workspace-folder-crumb"
+                  to={`/?localFolder=${encodeURIComponent(folderOfPath(record.path, localDocsRoot))}`}
+                  title={`Open folder: ${folderOfPath(record.path, localDocsRoot)}`}
+                >
+                  <FolderOpen size={13} aria-hidden="true" />
+                  <span>{folderName(folderOfPath(record.path, localDocsRoot))}</span>
+                </Link>
+              ) : null}
               <ToolbarActions target={navigationTarget}>
               {record.drive ? (
                 <div

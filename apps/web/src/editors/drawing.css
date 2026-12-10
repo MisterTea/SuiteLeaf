@@ -4,7 +4,18 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  background: #f1f3f4;
+  background: var(--bg-app, #f1f3f4);
+}
+.drawing-toolbar {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.drawing-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.drawing-mobile-switcher {
+  display: none;
 }
 .drawing-toolbar .toolbar-edits {
   display: flex;
@@ -43,7 +54,7 @@
   gap: 4px;
   padding: 0 4px;
   font-size: 12px;
-  color: #444746;
+  color: var(--text-secondary, #444746);
 }
 .drawing-color input {
   width: 26px;
@@ -85,7 +96,56 @@
   min-width: 280px;
   min-height: 0;
   border-left: 1px solid var(--border);
-  background: #fff;
+  background: var(--surface, #fff);
+}
+@media (max-width: 768px) {
+  .drawing-row {
+    flex-direction: column;
+  }
+  .drawing-row .marp-split-handle {
+    display: none;
+  }
+  .drawing-source-pane {
+    min-width: 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+@media (max-width: 640px) {
+  .drawing-mobile-switcher {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px 12px;
+    background: var(--surface, #fff);
+    border-bottom: 1px solid var(--border);
+  }
+  .drawing-mobile-switcher button {
+    min-height: 36px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .drawing-mobile-switcher button.active {
+    background: var(--sidebar-selected, rgba(26, 115, 232, 0.12));
+    border-color: transparent;
+    color: var(--sidebar-selected-text, var(--accent, #1a73e8));
+    font-weight: 600;
+  }
+  .drawing-row.mobile-pane-canvas .drawing-source-pane {
+    display: none;
+  }
+  .drawing-row.mobile-pane-source .drawing-canvas-pane {
+    display: none;
+  }
+  .drawing-row.mobile-pane-source .drawing-source-pane {
+    flex: 1 1 100%;
+    border-top: 0;
+  }
 }
 .drawing-stage {
   flex: 1;

@@ -158,6 +158,7 @@ export default function DrawingEditor({
   const [, setHistoryMark] = useState(0);
   const [picture, setPicture] = useState<{ svg: string; raw: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [mobilePane, setMobilePane] = useState<"canvas" | "source">("canvas");
   const pictureRef = useRef(picture);
   pictureRef.current = picture;
   const [selection, setSelection] = useState<DrawingSelection | null>(null);
@@ -509,14 +510,46 @@ export default function DrawingEditor({
         <Tool
           label={sourceOpen ? "Hide the source" : "Show the source beside the drawing"}
           active={sourceOpen}
-          onClick={() => setSourceOpen((open) => !open)}
+          onClick={() => {
+            setSourceOpen((open) => {
+              const next = !open;
+              if (next) setMobilePane("source");
+              return next;
+            });
+          }}
         >
           <CodeXml size={16} />
           <span className="tool-words">Source</span>
         </Tool>
       </div>
+      {sourceOpen ? (
+        <div
+          className="drawing-mobile-switcher"
+          role="tablist"
+          aria-label="Drawing view"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === "canvas"}
+            className={mobilePane === "canvas" ? "active" : undefined}
+            onClick={() => setMobilePane("canvas")}
+          >
+            Drawing
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === "source"}
+            className={mobilePane === "source" ? "active" : undefined}
+            onClick={() => setMobilePane("source")}
+          >
+            Source
+          </button>
+        </div>
+      ) : null}
       <div
-        className="drawing-row"
+        className={`drawing-row${sourceOpen ? ` mobile-pane-${mobilePane}` : ""}`}
         style={sourceOpen ? { ["--marp-split" as string]: split } : undefined}
       >
         <div className="drawing-canvas-pane">

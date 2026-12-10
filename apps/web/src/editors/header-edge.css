@@ -1,22 +1,22 @@
 .header-edge-fields {
   margin: 0;
   padding: 10px 12px 12px;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--border);
   border-radius: 8px;
   display: grid;
   gap: 8px;
   min-width: 0;
-  background: #fff;
+  background: var(--surface);
 }
 .header-edge-fields legend {
   padding: 0 4px;
   font-size: 13px;
   font-weight: 600;
-  color: #1f1f1f;
+  color: var(--text-primary);
 }
 .header-edge-hint {
   margin: 0;
-  color: #3c4043;
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -35,25 +35,25 @@
   width: 6.5em;
   box-sizing: border-box;
   padding: 6px 8px;
-  border: 1px solid #c4c7c5;
+  border: 1px solid var(--border);
   border-radius: 4px;
   font: inherit;
 }
 .header-edge-input input[aria-invalid="true"] {
-  border-color: #b3261e;
+  border-color: var(--danger-text);
 }
 .header-edge-note {
   margin: 0;
   padding: 8px 10px;
   border-radius: 6px;
-  background: #e8f0fe;
-  color: #174ea6;
+  background: var(--accent-bg);
+  color: var(--accent-text);
   font-size: 13px;
   line-height: 1.45;
 }
 .header-edge-note.is-error {
-  background: #fce8e6;
-  color: #b3261e;
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 @media (max-width: 700px) {
   .header-edge-fields label {

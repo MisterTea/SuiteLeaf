@@ -1,8 +1,8 @@
 .mail-app {
   display: flex;
   min-height: 100dvh;
-  background: #f6f8f5;
-  color: #20352c;
+  background: var(--bg-app);
+  color: var(--text-primary);
   font:
     14px/1.5 system-ui,
     sans-serif;
@@ -19,9 +19,9 @@
 .mail-app button,
 .mail-app select {
   cursor: pointer;
-  border: 1px solid #d6dfd8;
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #fff;
+  background: var(--surface);
   color: inherit;
   padding: 7px 11px;
 }
@@ -31,7 +31,7 @@
   cursor: default;
 }
 .mail-app button:hover:enabled {
-  background: #edf3eb;
+  background: var(--surface-hover);
 }
 .mail-app button:focus-visible,
 .mail-app a:focus-visible,
@@ -42,7 +42,7 @@
   outline-offset: 2px;
 }
 .mail-app a {
-  color: #285a43;
+  color: var(--success-text);
 }
 .mail-app .mail-primary {
   background: #285a43;
@@ -57,8 +57,8 @@
   width: 244px;
   flex-shrink: 0;
   padding: 28px 20px;
-  background: #eaf0e8;
-  border-right: 1px solid #d9e3d6;
+  background: var(--surface-hover);
+  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 15px;
@@ -94,7 +94,7 @@
   overflow-wrap: anywhere;
 }
 .mail-sidebar nav button[aria-current="page"] {
-  background: #d2e2cc;
+  background: var(--sidebar-selected);
   font-weight: 700;
 }
 .mail-sidebar-bottom {
@@ -124,13 +124,13 @@
   letter-spacing: -1px;
 }
 .mail-top > span {
-  color: #647669;
+  color: var(--text-secondary);
   font-size: 12px;
 }
 .mail-eyebrow {
   letter-spacing: 2px;
   font-size: 10px;
-  color: #63755e;
+  color: var(--text-secondary);
   margin: 0;
 }
 .mail-search {
@@ -150,10 +150,10 @@
 .mail-app textarea {
   width: 100%;
   padding: 9px 12px;
-  border: 1px solid #ced9cd;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: white;
-  color: #20352c;
+  background: var(--surface);
+  color: var(--text-primary);
 }
 .mail-app .mail-check {
   display: flex;
@@ -180,8 +180,8 @@
 .mail-message,
 .mail-composer,
 .mail-settings {
-  background: white;
-  border: 1px solid #dce5d9;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -190,7 +190,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 17px 22px;
-  border-bottom: 1px solid #e5ebe2;
+  border-bottom: 1px solid var(--border-subtle);
 }
 .mail-list-title h2 {
   font-size: 17px;
@@ -198,19 +198,19 @@
 }
 .mail-list-title span {
   font-size: 12px;
-  color: #63755e;
+  color: var(--text-secondary);
 }
 .mail-row {
   display: flex;
   align-items: center;
   padding: 0 14px;
   gap: 10px;
-  border-bottom: 1px solid #e8ede5;
+  border-bottom: 1px solid var(--border-subtle);
   min-height: 56px;
-  background: #f8faf7;
+  background: var(--bg-app);
 }
 .mail-row.mail-unread {
-  background: white;
+  background: var(--surface);
   font-weight: 650;
 }
 .mail-row .mail-star {
@@ -248,7 +248,7 @@
 .mail-row time {
   font-size: 12px;
   font-weight: 400;
-  color: #63755e;
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 .mail-pagination {
@@ -261,11 +261,11 @@
 .mail-empty {
   padding: 70px 24px;
   text-align: center;
-  color: #63755e;
+  color: var(--text-secondary);
 }
 .mail-empty h2 {
   font-size: 27px;
-  color: #285a43;
+  color: var(--success-text);
 }
 .mail-message,
 .mail-composer,
@@ -291,9 +291,9 @@
   display: block;
   width: 100%;
   height: 55dvh;
-  border: 1px solid #e5ebe2;
+  border: 1px solid var(--border-subtle);
   margin: 15px 0;
-  background: white;
+  background: var(--surface);
 }
 .mail-message pre {
   font: 15px/1.6 system-ui;
@@ -330,7 +330,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-  border: 1px solid #dce5d9;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
   min-width: 0;
@@ -344,7 +344,7 @@
 }
 .mail-composer footer span {
   font-size: 12px;
-  color: #63755e;
+  color: var(--text-secondary);
 }
 .mail-error,
 .mail-notice {
@@ -356,11 +356,11 @@
   gap: 15px;
 }
 .mail-error {
-  background: #fff0e9;
-  color: #8a3824;
+  background: var(--error-bg);
+  color: var(--error-text);
 }
 .mail-notice {
-  background: #e4efdc;
+  background: var(--success-bg);
 }
 .mail-unavailable {
   padding: 40px;
@@ -381,7 +381,7 @@
   margin: 40px auto;
   padding: 24px;
   font: 15px/1.6 system-ui;
-  color: #20352c;
+  color: var(--text-primary);
 }
 .mail-public form,
 .mail-public label {
@@ -396,7 +396,7 @@
 .mail-public iframe {
   width: 100%;
   height: 60vh;
-  border: 1px solid #dce5d9;
+  border: 1px solid var(--border);
 }
 .mail-public pre,
 .mail-ai pre {
@@ -406,7 +406,7 @@
 .mail-ai {
   width: 100%;
   padding: 15px;
-  border: 1px solid #dce5d9;
+  border: 1px solid var(--border);
   border-radius: 8px;
   margin: 16px 0;
 }
@@ -428,7 +428,7 @@
   }
 }
 .mail-rich-body {
-  border: 1px solid #ced9cd;
+  border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -437,8 +437,8 @@
   flex-wrap: wrap;
   gap: 6px;
   padding: 8px;
-  background: #f6f8f5;
-  border-bottom: 1px solid #dce5d9;
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border);
 }
 .mail-rich-body .tiptap {
   min-height: 28dvh;
@@ -454,7 +454,7 @@
 }
 .mail-job {
   padding: 14px 0;
-  border-bottom: 1px solid #dce5d9;
+  border-bottom: 1px solid var(--border);
 }
 .mail-job button {
   margin-right: 8px;
@@ -462,14 +462,14 @@
 .mail-google-settings fieldset,
 .mail-settings > fieldset {
   margin-top: 20px;
-  border: 1px solid #dce5d9;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
   display: grid;
   gap: 10px;
 }
 .mail-google-connect {
-  border: 1px solid #dce5d9;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
   margin: 16px 0;
@@ -480,7 +480,7 @@
 .mail-conversation details {
   margin: 10px 0;
   padding: 10px;
-  border: 1px solid #dce5d9;
+  border: 1px solid var(--border);
   border-radius: 7px;
 }
 .mail-conversation iframe {
@@ -491,8 +491,8 @@
 .mail-google-panel {
   width: 300px;
   flex-shrink: 0;
-  background: white;
-  border-left: 1px solid #dce5d9;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
   padding: 20px;
   overflow-wrap: anywhere;
 }
@@ -566,7 +566,7 @@
   .mail-google-panel {
     width: auto;
     border-left: 0;
-    border-top: 1px solid #dce5d9;
+    border-top: 1px solid var(--border);
   }
   .mail-app:has(.mail-google-panel) {
     display: block;
@@ -600,7 +600,7 @@
   .mail-sidebar {
     width: auto;
     border-right: 0;
-    border-bottom: 1px solid #d9e3d6;
+    border-bottom: 1px solid var(--border);
     display: grid;
     grid-template-columns: 1fr 1fr;
     padding: 15px;

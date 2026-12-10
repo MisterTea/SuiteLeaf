@@ -9,7 +9,7 @@
   box-sizing: border-box;
   overflow: auto;
   padding: 18px 18px 24px;
-  background: #fff;
+  background: var(--surface);
   border-left: 1px solid var(--border);
   box-shadow: -3px 0 12px #29352a0d;
 }
@@ -32,11 +32,11 @@
   border: 0;
   background: transparent;
   padding: 4px;
-  color: #444746;
+  color: var(--text-secondary);
 }
 .dropdown-range {
   margin: 0;
-  color: #1a73e8;
+  color: var(--accent);
   font-size: 12px;
   font-weight: 600;
 }
@@ -61,7 +61,7 @@
 }
 .dropdown-range-field input {
   font-weight: 400;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 8px;
   font: inherit;
@@ -69,7 +69,7 @@
 .dropdown-lead,
 .dropdown-help {
   margin: 8px 0 12px;
-  color: #444746;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -89,7 +89,7 @@
 }
 .dropdown-options input {
   min-width: 0;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 8px;
   font: inherit;
@@ -98,7 +98,7 @@
 .dropdown-options li > button {
   border: 0;
   background: transparent;
-  color: #5f6368;
+  color: var(--text-secondary);
   padding: 4px;
 }
 .dropdown-chip {
@@ -129,14 +129,14 @@
   border: 1px solid rgba(0, 0, 0, 0.18);
 }
 .dropdown-swatches button.selected {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 .dropdown-add {
   margin-top: 12px;
   border: 0;
   background: transparent;
-  color: #1a73e8;
+  color: var(--accent);
   font-weight: 600;
   padding: 4px 0;
 }
@@ -148,7 +148,7 @@
   font-size: 13px;
 }
 .dropdown-error {
-  color: #c5221f;
+  color: var(--danger-text);
   font-size: 12px;
 }
 .dropdown-notice {
@@ -173,8 +173,8 @@
   min-width: 88px;
   border: 0;
   border-radius: 6px;
-  background: #fff;
-  color: #1f1f1f;
+  background: var(--surface);
+  color: var(--text-primary);
   font-weight: 600;
   padding: 8px 14px;
 }
@@ -199,13 +199,13 @@
   overflow: auto;
   padding: 8px;
   border-radius: 10px;
-  background: #fff;
-  border: 1px solid #dadce0;
+  background: var(--surface);
+  border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .dropdown-filter p {
   margin: 0 0 6px;
-  color: #5f6368;
+  color: var(--text-secondary);
   font-size: 12px;
 }
 .dropdown-filter button {
@@ -220,10 +220,10 @@
 }
 .dropdown-filter button.active,
 .suiteleaf-drop-active {
-  background: #e8f0fe;
+  background: var(--accent-bg);
 }
 .dropdown-empty {
-  color: #5f6368;
+  color: var(--text-secondary);
 }
 .dropdown-refuse {
   position: fixed;
@@ -234,8 +234,8 @@
   width: min(360px, calc(100% - 32px));
   padding: 18px;
   border-radius: 12px;
-  background: #fff;
-  border: 1px solid #dadce0;
+  background: var(--surface);
+  border: 1px solid var(--border);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
 }
 .dropdown-refuse p {

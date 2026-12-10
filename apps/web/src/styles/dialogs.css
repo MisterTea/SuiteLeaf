@@ -9,9 +9,10 @@
   padding: 85px 40px 0 0;
 }
 .gdocs-dialog {
-  background: #ffffff;
+  background: var(--dialog-bg);
+  color: var(--text-primary);
   border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-md);
   width: 440px;
   max-width: 90vw;
   padding: 20px 24px 16px;
@@ -19,7 +20,7 @@
   flex-direction: column;
   gap: 16px;
   pointer-events: auto;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--border);
 }
 .dialog-header {
   display: flex;
@@ -30,21 +31,21 @@
   font-size: 16px;
   font-weight: 500;
   margin: 0;
-  color: #1f1f1f;
+  color: var(--text-primary);
 }
 .dialog-close-btn {
   border: 0;
   background: transparent;
   padding: 4px;
   border-radius: 50%;
-  color: #5f6368;
+  color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
 .dialog-close-btn:hover {
-  background: #f1f3f4;
+  background: var(--surface-hover);
 }
 .dialog-body {
   display: flex;
@@ -63,9 +64,9 @@
 }
 .floating-field label {
   font-size: 11px;
-  color: #1a73e8;
+  color: var(--accent);
   font-weight: 500;
-  background: #ffffff;
+  background: var(--dialog-bg);
   padding: 0 4px;
   position: absolute;
   top: -7px;
@@ -80,36 +81,37 @@
 .field-input-row input,
 .floating-field input {
   width: 100%;
-  border: 1px solid #1a73e8;
+  border: 1px solid var(--accent);
   border-radius: 4px;
   padding: 9px 12px;
   font-size: 13px;
-  color: #1f1f1f;
+  background: var(--input-bg);
+  color: var(--text-primary);
   outline: none;
 }
 .floating-field input:not(:focus) {
-  border-color: #747775;
+  border-color: var(--border);
 }
 .floating-field input:focus {
-  border-color: #1a73e8;
-  box-shadow: 0 0 0 1px #1a73e8;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .match-counter {
   position: absolute;
   right: 10px;
   font-size: 12px;
-  color: #5f6368;
+  color: var(--text-secondary);
 }
 .find-tab-place {
   margin: 8px 0 0;
   font-size: 14px;
   font-weight: 600;
-  color: #174ea6;
+  color: var(--accent-text);
 }
 .dialog-error {
   margin: -4px 0 0;
   font-size: 12px;
-  color: #b3261e;
+  color: var(--danger-text);
 }
 .field-input-row input {
   padding-right: 84px;
@@ -125,7 +127,7 @@
 .find-summary {
   margin: 0;
   font-size: 12px;
-  color: #188038;
+  color: var(--green);
 }
 .options-checkbox-group {
   display: flex;
@@ -138,15 +140,15 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #1f1f1f;
+  color: var(--text-primary);
   cursor: pointer;
 }
 .checkbox-row input {
-  accent-color: #1a73e8;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .field-help-link {
-  color: #1a73e8;
+  color: var(--accent);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -190,8 +192,8 @@
   background: #0842a0;
 }
 .dialog-primary-btn:disabled {
-  background: #e1e3e1;
-  color: #8e918f;
+  background: var(--surface-active);
+  color: var(--text-muted);
   cursor: default;
 }
 .error {
@@ -243,5 +245,5 @@
 .loading {
   padding: 80px 30px;
   text-align: center;
-  color: #768678;
+  color: var(--text-secondary);
 }

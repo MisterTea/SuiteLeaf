@@ -217,8 +217,8 @@ body.agent-open .gdocs-modal-overlay {
   display: flex;
   gap: 6px;
   align-items: flex-start;
-  background: #fce8e6;
-  color: #a50e0e;
+  background: var(--danger-bg);
+  color: var(--danger-text);
   margin: 8px 14px 0;
 }
 .agent-log .agent-msg.error {
@@ -257,7 +257,7 @@ body.agent-open .gdocs-modal-overlay {
   white-space: nowrap;
 }
 .agent-tool.error .agent-tool-result {
-  color: #a50e0e;
+  color: var(--danger-text);
   white-space: normal;
 }
 .agent-working {

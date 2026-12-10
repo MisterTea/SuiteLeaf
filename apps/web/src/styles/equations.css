@@ -67,11 +67,11 @@
   box-sizing: border-box;
   width: 240px;
   min-height: 72px;
-  border: 1px solid #5f6368;
+  border: 1px solid var(--border);
   border-radius: 2px;
   margin: 12px 0;
   padding: 22px 12px 12px;
-  background: #fff;
+  background: var(--surface);
   white-space: pre-wrap;
 }
 .doc-text-box-content {
@@ -100,8 +100,8 @@
   width: 140px;
   height: 88px;
   margin: 12px 0;
-  border: 2px solid #1a73e8;
-  background: #fff;
+  border: 2px solid var(--accent);
+  background: var(--surface);
   cursor: grab;
 }
 .doc-shape[data-doc-shape="ellipse"] {
@@ -109,7 +109,7 @@
 }
 .doc-text-box.ProseMirror-selectednode,
 .doc-shape.ProseMirror-selectednode {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .eq-slot,
@@ -127,13 +127,13 @@
 }
 .eq-slot:hover,
 .eq-slot:focus-visible {
-  background: #d2e3fc;
+  background: var(--accent-bg);
   border-radius: 2px;
 }
 .eq-slot-input {
   box-sizing: content-box;
-  background: #fff;
-  border: 1px solid #1a73e8;
+  background: var(--surface);
+  border: 1px solid var(--accent);
   min-width: 1ch;
   padding: 0 2px;
 }
@@ -159,7 +159,7 @@
 }
 .equation-help {
   margin: 0 0 14px;
-  color: #3c4043;
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -171,19 +171,19 @@
   display: grid;
   gap: 6px;
   font-size: 13px;
-  color: #202124;
+  color: var(--text-primary);
 }
 .equation-field input {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
-  border: 1px solid #c4c7c5;
+  border: 1px solid var(--border);
   border-radius: 4px;
   font: 16px "Cambria Math", "STIX Two Math", "Times New Roman", serif;
   font-style: italic;
 }
 .equation-field input:focus {
-  outline: 2px solid #1a73e8;
+  outline: 2px solid var(--accent);
   border-color: transparent;
 }
 .equation-preview {
@@ -193,13 +193,13 @@
   justify-content: center;
   margin-top: 12px;
   padding: 12px;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   font-size: 28px;
 }
 .equation-placeholder {
-  color: #80868b;
+  color: var(--text-muted);
   font: 14px Arial, sans-serif;
   font-style: normal;
 }
@@ -207,8 +207,8 @@
   margin: 8px 0 0;
   min-height: 1.3em;
   font-size: 12px;
-  color: #5f6368;
+  color: var(--text-secondary);
 }
 .equation-status[data-invalid="true"] {
-  color: #b3261e;
+  color: var(--danger-text);
 }

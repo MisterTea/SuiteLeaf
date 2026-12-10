@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Leaf,
@@ -145,15 +145,46 @@ export function NewMenu({
   folder?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const where = folder ? <small>In {folder}</small> : null;
   const pick = (kind: NewKind) => {
     setOpen(false);
     onCreate(kind);
   };
+  const toggleOpen = () => {
+    if (!open && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      const maxLeft = Math.max(12, window.innerWidth - 368);
+      setAnchor({
+        top: Math.min(rect.bottom + 8, Math.max(12, window.innerHeight - 360)),
+        left: Math.min(Math.max(12, rect.left), maxLeft),
+      });
+    }
+    setOpen((prev) => !prev);
+  };
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const items = Array.from(
+          popoverRef.current?.querySelectorAll<HTMLButtonElement>(".new-card") ?? [],
+        );
+        if (!items.length) return;
+        event.preventDefault();
+        const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next =
+          event.key === "ArrowDown"
+            ? items[(idx + 1) % items.length]
+            : items[(idx - 1 + items.length) % items.length];
+        next?.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -161,11 +192,12 @@ export function NewMenu({
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         className="new-menu-button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        onClick={toggleOpen}
       >
         <Plus size={16} />
         New
@@ -173,17 +205,20 @@ export function NewMenu({
       {open
         ? createPortal(
             <div
-              className="modal-overlay"
+              className="new-kind-backdrop"
               onClick={(event) => {
                 if (event.target === event.currentTarget) setOpen(false);
               }}
             >
               <div
-                className="gdocs-dialog new-kind-dialog"
+                ref={popoverRef}
+                className="gdocs-dialog new-kind-dialog new-kind-popover"
+                style={anchor ? { top: anchor.top, left: anchor.left } : undefined}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="new-kind-title"
               >
+                <div className="new-kind-sheet-handle" aria-hidden="true" />
                 <div className="dialog-header">
                   <h2 id="new-kind-title">What do you want to make?</h2>
                   <button
