@@ -122,7 +122,7 @@ export const slidePackageManifestSchema = z.object({
   history: slideSectionRefSchema.optional(),
 }).refine(
   (manifest) => Object.values(manifest.media).every((entry) =>
-    !entry.pack || (manifest.version === 3 && entry.mime.startsWith("image/") && !!manifest.imagePacks?.[entry.pack]),
+    !entry.pack || (manifest.version === 3 && !!manifest.imagePacks?.[entry.pack]),
   ),
   "Invalid image pack reference.",
 );

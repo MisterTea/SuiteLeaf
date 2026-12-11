@@ -157,10 +157,12 @@ describe("externalized slide media and chunked blob upload", () => {
 
     const receivedRanges: (string | null)[] = [];
     const reassembled = new Map<string, Uint8Array>();
+    let targetHash = hash;
 
     const mockApi = vi.fn(async (path: string, init?: RequestInit) => {
       if (path.endsWith("/sections/missing")) {
-        const body = JSON.parse(String(init?.body)) as { hashes: string[] };
+        const body = JSON.parse(String(init?.body)) as { hashes: string[]; imagePacks?: string[] };
+        if (body.imagePacks?.length) targetHash = body.imagePacks[0];
         return new Response(JSON.stringify({ missing: body.hashes }), { status: 200 });
       }
       if (path.includes("/blobs/")) {
@@ -168,7 +170,7 @@ describe("externalized slide media and chunked blob upload", () => {
         const headers = new Headers(init?.headers);
         const range = headers.get("content-range");
         const chunk = init?.body as Uint8Array;
-        if (blobHash === hash) receivedRanges.push(range);
+        if (blobHash === targetHash) receivedRanges.push(range);
         if (range) {
           const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range)!;
           const start = Number(match[1]);
@@ -214,8 +216,19 @@ describe("externalized slide media and chunked blob upload", () => {
     );
 
     expect(result.link.versionId).toBe("v1");
-    expect(receivedRanges).toEqual(expectedRanges);
-    expect(blake3Hex(reassembled.get(hash)!)).toBe(hash);
+    const uploaded = reassembled.get(targetHash)!;
+    expect(blake3Hex(uploaded)).toBe(targetHash);
+    if (targetHash === hash) {
+      expect(receivedRanges).toEqual(expectedRanges);
+    } else {
+      const total = uploaded.byteLength;
+      const expectedPackRanges: string[] = [];
+      for (let start = 0; start < total; start += blobChunkBytes!) {
+        const end = Math.min(start + blobChunkBytes!, total) - 1;
+        expectedPackRanges.push(`bytes ${start}-${end}/${total}`);
+      }
+      expect(receivedRanges).toEqual(expectedPackRanges);
+    }
     expect(progressEvents.length).toBeGreaterThan(2);
     expect(progressEvents.at(-1)![0]).toBe(progressEvents.at(-1)![1]);
   });

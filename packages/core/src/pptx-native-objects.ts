@@ -79,8 +79,12 @@ export const nativeDrawingSchema = z
           path: packagePath,
           base64: z
             .string()
-            .regex(/^[A-Za-z0-9+/]*={0,2}$/)
-            .refine((value) => value.length % 4 === 0),
+            .refine(
+              (value) =>
+                /^slmedia:\/\/[0-9a-f]{64}$/.test(value) ||
+                (/^[A-Za-z0-9+/]*={0,2}$/.test(value) && value.length % 4 === 0),
+              "Invalid native OOXML part payload",
+            ),
           contentType: z.string().max(300),
         }),
       )

@@ -189,3 +189,13 @@ it("paints a combining circumflex the math face does not draw", () => {
   expect(html).toContain("\u02C6");
   expect(html).toContain("position:absolute");
 });
+
+it("resolves theme schemeClr inside OMML math runs", () => {
+  const runs = officeMathRuns(
+    `<m:oMath><m:acc><m:accPr><m:chr m:val="&#x0302;"/></m:accPr><m:e><m:r><a:rPr sz="2000"><a:solidFill><a:schemeClr val="accent2"/></a:solidFill></a:rPr><m:t>R</m:t></m:r></m:e></m:acc></m:oMath>`,
+    { accent2: "#333399" },
+  );
+  expect(runs).toHaveLength(1);
+  expect(runs[0].text).toBe("R\u0302");
+  expect(runs[0].color).toBe("#333399");
+});

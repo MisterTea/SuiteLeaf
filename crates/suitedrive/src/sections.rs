@@ -145,9 +145,7 @@ impl SlideSectionManifest {
                 || (manifest.version == 3 && manifest.kind == "slide"))
             && manifest.media.values().all(|entry| {
                 entry.pack.as_ref().is_none_or(|pack| {
-                    manifest.version == 3
-                        && entry.mime.starts_with("image/")
-                        && manifest.image_packs.contains_key(pack)
+                    manifest.version == 3 && manifest.image_packs.contains_key(pack)
                 })
             })
         {

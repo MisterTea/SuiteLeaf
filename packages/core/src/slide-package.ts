@@ -2,7 +2,11 @@ import JSZip from "jszip";
 import pako from "pako";
 import type { SlideFile } from "./file-schema";
 import type { EmbeddedFont, Slide } from "./slide-schema";
-import { buildSlideImagePacks, readSlideImagePack } from "./slide-image-packs";
+import {
+  SLIDE_IMAGE_PACK_LIMIT,
+  buildSlideImagePacks,
+  readSlideImagePack,
+} from "./slide-image-packs";
 import {
   SLMEDIA_PREFIX,
   blake3Hex,
@@ -68,6 +72,9 @@ const MIME_TO_EXT: Record<string, string> = {
 
 const COMPRESSIBLE_MIMES = new Set([
   "application/json",
+  "application/octet-stream",
+  "application/vnd.openxmlformats-officedocument.oleobject",
+  "application/xml",
   "image/svg+xml",
   "text/plain",
   "text/xml",
@@ -151,7 +158,7 @@ function externalizeMedia<T>(
         return item;
       }
       if (!item.startsWith("data:")) return item;
-      if (item.length < threshold && !(packImages && /^data:image\//i.test(item))) return item;
+      if (item.length < threshold && !packImages) return item;
       const decoded = decodeDataUri(item);
       if (!decoded) return item;
       const hash = blake3Hex(decoded.bytes);
@@ -170,6 +177,38 @@ function externalizeMedia<T>(
     if (Array.isArray(item)) return item.map(visit);
     if (item && typeof item === "object") {
       const record = item as Record<string, unknown>;
+      if (
+        typeof record.path === "string" &&
+        typeof record.contentType === "string" &&
+        typeof record.base64 === "string" &&
+        Object.keys(record).length === 3
+      ) {
+        const b64 = record.base64;
+        if (b64.startsWith(SLMEDIA_PREFIX) && isSlmediaUri(b64)) {
+          return { ...record, base64: visit(b64) };
+        }
+        if (b64.length > 0 && (packImages || b64.length >= threshold)) {
+          try {
+            const bytes = base64ToBytes(b64);
+            const hash = blake3Hex(bytes);
+            if (!blobs.has(hash)) blobs.set(hash, bytes);
+            if (!media[hash]) {
+              const mime =
+                record.contentType.toLowerCase().split(";")[0].trim() ||
+                "application/octet-stream";
+              media[hash] = {
+                mime,
+                size: bytes.byteLength,
+                ext: extForMime(mime),
+              };
+            }
+            return { ...record, base64: slmediaUri(hash) };
+          } catch {
+            // Fall through to keep original payload if base64 decoding fails.
+          }
+        }
+        return { ...record };
+      }
       const out: Record<string, unknown> = {};
       for (const key of Object.keys(record)) {
         out[key] = visit(record[key]);
@@ -213,6 +252,7 @@ export function hydrateMediaRefs<T>(
   blobs: Map<string, Uint8Array>,
 ): T {
   const cache = new Map<string, string>();
+  const rawBase64Cache = new Map<string, string>();
   const visit = (item: unknown): unknown => {
     if (typeof item === "string") {
       if (!item.startsWith(SLMEDIA_PREFIX) || !isSlmediaUri(item)) return item;
@@ -230,6 +270,28 @@ export function hydrateMediaRefs<T>(
     if (Array.isArray(item)) return item.map(visit);
     if (item && typeof item === "object") {
       const record = item as Record<string, unknown>;
+      if (
+        typeof record.path === "string" &&
+        typeof record.contentType === "string" &&
+        typeof record.base64 === "string" &&
+        Object.keys(record).length === 3 &&
+        record.base64.startsWith(SLMEDIA_PREFIX) &&
+        isSlmediaUri(record.base64)
+      ) {
+        const hash = slmediaHashFromUri(record.base64);
+        if (hash) {
+          let raw = rawBase64Cache.get(hash);
+          if (!raw) {
+            const bytes = blobs.get(hash);
+            if (bytes) {
+              raw = bytesToBase64(bytes);
+              rawBase64Cache.set(hash, raw);
+            }
+          }
+          if (raw) return { ...record, base64: raw };
+        }
+        return { ...record };
+      }
       const out: Record<string, unknown> = {};
       for (const key of Object.keys(record)) {
         out[key] = visit(record[key]);
@@ -360,8 +422,8 @@ export function splitPresentation(
       ...(file.versions?.length ? { versions: file.versions } : {}),
     };
     if (options.packImages) {
-      // History snapshots use the same image hashes as the visible deck.
-      history = externalizeMedia(history, Number.POSITIVE_INFINITY, media, blobs, externalBlobs, retainedMedia, true);
+      // History snapshots use the same media hashes as the visible deck.
+      history = externalizeMedia(history, 0, media, blobs, externalBlobs, retainedMedia, true);
     }
     historyBytes = textEncoder.encode(JSON.stringify(history));
     const historyHash = blake3Hex(historyBytes);
@@ -420,7 +482,11 @@ export async function prepareSlidePackage(file: SlideFile, options: PrepareSlide
   const images = new Map<string, Uint8Array>();
   const imagePacks: NonNullable<SlidePackageManifest["imagePacks"]> = {};
   for (const [hash, entry] of Object.entries(parts.manifest.media)) {
-    if (!entry.mime.startsWith("image/")) continue;
+    const packableMedia =
+      entry.mime.startsWith("image/") ||
+      ((entry.mime.startsWith("video/") || entry.mime.startsWith("audio/")) &&
+        entry.size <= SLIDE_IMAGE_PACK_LIMIT);
+    if (!packableMedia) continue;
     const existing = previous?.media[hash]?.pack;
     const size = existing && previous?.imagePacks?.[existing];
     if (existing && size) {

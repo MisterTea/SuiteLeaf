@@ -283,4 +283,123 @@ describe("slslides v2 sectioned package", () => {
     const again = splitPresentation(deck);
     expect(again.manifest.media[hash]).toBeUndefined();
   });
+
+  it("externalizes small videos into packs and deduplicates videos in history without inlining", async () => {
+    const deck = createFile("slide", "Video Talk") as SlideFile;
+    const slideId = deck.content.slideOrder[0];
+    const smallVideoBytes = Buffer.alloc(64 * 1024, 0x2a);
+    const largeVideoBytes = Buffer.alloc(SLIDE_IMAGE_PACK_LIMIT + 1024, 0x4b);
+    const smallVideoUri = `data:video/mp4;base64,${smallVideoBytes.toString("base64")}`;
+    const largeVideoUri = `data:video/mp4;base64,${largeVideoBytes.toString("base64")}`;
+
+    deck.content.slides[slideId].elements.push(
+      {
+        id: "vid-small",
+        type: "video",
+        x: 0,
+        y: 0,
+        width: 320,
+        height: 180,
+        src: smallVideoUri,
+      },
+      {
+        id: "vid-large",
+        type: "video",
+        x: 340,
+        y: 0,
+        width: 320,
+        height: 180,
+        src: largeVideoUri,
+      },
+    );
+    deck.versions = [
+      {
+        id: "v1",
+        timestamp: deck.updatedAt,
+        summary: "Edited a slide",
+        content: structuredClone(deck.content),
+      },
+    ];
+
+    const parts = await prepareSlidePackage(deck);
+    const globalText = new TextDecoder().decode(parts.globalBytes);
+    const historyText = new TextDecoder().decode(parts.historyBytes!);
+
+    // Neither global.json nor history.json should contain inline base64 videos
+    expect(globalText).not.toContain("data:video/");
+    expect(historyText).not.toContain("data:video/");
+
+    const smallHash = blake3Hex(smallVideoBytes);
+    const largeHash = blake3Hex(largeVideoBytes);
+    // Small video is packed in imagePacks; large video stays a standalone media/ blob
+    expect(parts.manifest.media[smallHash]?.pack).toBeTruthy();
+    expect(parts.manifest.imagePacks?.[parts.manifest.media[smallHash].pack!]).toBeGreaterThan(0);
+    expect(parts.manifest.media[largeHash]?.pack).toBeUndefined();
+
+    // Round-trip through .slslides ZIP restores both videos and history identically
+    const zipBytes = await packSlidePackageZip(parts);
+    const unpacked = await unpackSlidePackageZip(zipBytes);
+    const assembled = assemblePresentation(unpacked);
+    const byId = (els: SlideFile["content"]["slides"][string]["elements"], id: string) =>
+      els.find((el) => el.id === id)?.src;
+    expect(byId(assembled.content.slides[slideId].elements, "vid-small")).toBe(smallVideoUri);
+    expect(byId(assembled.content.slides[slideId].elements, "vid-large")).toBe(largeVideoUri);
+    const historySlide = (assembled.versions?.[0] as { content: SlideFile["content"] }).content.slides[slideId];
+    expect(byId(historySlide.elements, "vid-small")).toBe(smallVideoUri);
+    expect(byId(historySlide.elements, "vid-large")).toBe(largeVideoUri);
+  });
+
+  it("externalizes and deduplicates nativeDrawing OLE payloads into packs and rehydrates raw base64", async () => {
+    const deck = createFile("slide", "OLE Talk") as SlideFile;
+    const slideId = deck.content.slideOrder[0];
+    const oleBytes = Buffer.alloc(32 * 1024, 0x5c);
+    const oleB64 = oleBytes.toString("base64");
+    const oleHash = blake3Hex(oleBytes);
+
+    for (const id of ["ole-1", "ole-2", "ole-3"]) {
+      deck.content.slides[slideId].elements.push({
+        id,
+        type: "image",
+        x: 10,
+        y: 10,
+        width: 100,
+        height: 100,
+        src: `data:image/png;base64,${Buffer.from([1, 2, 3, 4]).toString("base64")}`,
+        nativeDrawing: {
+          xml: "<p:graphicFrame/>",
+          relationships: [
+            {
+              id: "rId1",
+              type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject",
+              target: "ppt/embeddings/oleObject1.bin",
+            },
+          ],
+          parts: [
+            {
+              path: "ppt/embeddings/oleObject1.bin",
+              base64: oleB64,
+              contentType: "application/vnd.openxmlformats-officedocument.oleObject",
+            },
+          ],
+        },
+      });
+    }
+
+    const parts = await prepareSlidePackage(deck);
+    const globalText = new TextDecoder().decode(parts.globalBytes);
+    expect(globalText).not.toContain(oleB64);
+    expect(parts.manifest.media[oleHash]).toMatchObject({
+      mime: "application/vnd.openxmlformats-officedocument.oleobject",
+      size: oleBytes.byteLength,
+    });
+    expect(parts.manifest.media[oleHash]?.pack).toBeUndefined();
+
+    const zipBytes = await packSlidePackageZip(parts);
+    const unpacked = await unpackSlidePackageZip(zipBytes);
+    const assembled = assemblePresentation(unpacked);
+    for (const id of ["ole-1", "ole-2", "ole-3"]) {
+      const el = assembled.content.slides[slideId].elements.find((e) => e.id === id);
+      expect(el?.nativeDrawing?.parts[0]?.base64).toBe(oleB64);
+    }
+  });
 });

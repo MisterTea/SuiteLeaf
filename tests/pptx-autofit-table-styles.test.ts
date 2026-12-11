@@ -519,3 +519,19 @@ it("retains table script scaling through saved presentation validation", async (
   const parsed = presentationSchema.parse({id:'deck',slideOrder:['s'],slides:{s:{id:'s',elements:[{id:'t',type:'table',x:0,y:0,width:100,height:100,rows:[['p']],cellMarks:[[{runs:[{text:'p',baseline:-25,scriptScale:true}]}]]}]}},width:960,height:540});
   expect(parsed.slides.s.elements[0].cellMarks?.[0][0].runs?.[0].scriptScale).toBe(true);
 });
+
+it("lets cell paragraph defRPr color override table-style white header text when cell has noFill", () => {
+  const xml =
+    '<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="ctr"><a:defRPr sz="1800"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:defRPr></a:pPr><a:r><a:t>Xt</a:t></a:r></a:p></a:txBody><a:tcPr><a:noFill/></a:tcPr></a:tc>';
+  const paint = (fragment: string) =>
+    /val="000000"/.test(fragment) ? "#000000" : undefined;
+  const cell = explicitTableCell(
+    xml,
+    [{ text: "Xt", color: "#000000", runs: [{ text: "Xt", color: "#000000" }] }],
+    paint,
+  );
+  const mark = mergeTableCell(cell, { fill: "#2d2d8a", color: "#ffffff", bold: true }, undefined);
+  expect(mark.fill).toBeUndefined();
+  expect(mark.color).toBe("#000000");
+  expect(mark.bold).toBe(true);
+});

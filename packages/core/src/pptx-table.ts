@@ -170,7 +170,7 @@ export function anchorRowSpans(tblXml: string): number[] {
   return spans;
 }
 
-/** Colour written on a run, not the inherited paragraph default. */
+/** Colour written on a run or cell paragraph default (`a:pPr/a:defRPr`), not the inherited style default. */
 export function explicitRunColor(
   cellXml: string,
   paint: Paint,
@@ -178,6 +178,16 @@ export function explicitRunColor(
   const body = /<a:txBody\b[\s\S]*?<\/a:txBody>/.exec(cellXml)?.[0] ?? "";
   for (const run of body.matchAll(/<a:rPr\b[^>]*>([\s\S]*?)<\/a:rPr>/g)) {
     const color = paint(run[1]);
+    if (color && color !== "transparent") return color;
+  }
+  for (const pPr of body.matchAll(/<a:pPr\b[^>]*>([\s\S]*?)<\/a:pPr>/g)) {
+    const def = /<a:defRPr\b[^>]*>([\s\S]*?)<\/a:defRPr>/.exec(pPr[1])?.[1];
+    if (!def) continue;
+    const fill = def
+      .replace(/<a:effectLst\b[^>]*?(?:\/>|>[\s\S]*?<\/a:effectLst>)/g, "")
+      .replace(/<a:highlight\b[\s\S]*?<\/a:highlight>/g, "")
+      .replace(/<a:ln\b[^>]*?(?:\/>|>[\s\S]*?<\/a:ln>)/g, "");
+    const color = paint(fill);
     if (color && color !== "transparent") return color;
   }
 }

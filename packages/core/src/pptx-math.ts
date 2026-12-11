@@ -101,11 +101,11 @@ function delimiterChars(xml: string): { beg: string; end: string } {
   return { beg: read("begChr", "("), end: read("endChr", ")") };
 }
 
-function runProps(xml: string): Partial<TextRun> {
+function runProps(xml: string, scheme: Record<string, string>): Partial<TextRun> {
   const rPr = /<a:rPr\b[^>]*(?:\/>|>[\s\S]*?<\/a:rPr>)/.exec(xml)?.[0] ?? "";
   const size = Number(/\bsz="(\d+)"/.exec(rPr)?.[1] ?? "");
   const face = /<a:latin\b[^>]*\btypeface="([^"]+)"/.exec(rPr)?.[1];
-  const color = paintColor(rPr, {});
+  const color = paintColor(rPr, scheme);
   const run: Partial<TextRun> = {};
   if (/\bb="(?:1|true)"/.test(rPr)) run.bold = true;
   if (/\bi="(?:1|true)"/.test(rPr)) run.italic = true;
@@ -115,8 +115,13 @@ function runProps(xml: string): Partial<TextRun> {
   return run;
 }
 
-function applyProps(text: string, xml: string, role: "base" | "sub" | "sup"): TextRun {
-  const run: TextRun = { text, ...runProps(xml) };
+function applyProps(
+  text: string,
+  xml: string,
+  role: "base" | "sub" | "sup",
+  scheme: Record<string, string>,
+): TextRun {
+  const run: TextRun = { text, ...runProps(xml, scheme) };
   if (role !== "base") {
     if (run.fontSize) run.fontSize = Math.round(run.fontSize * SCRIPT * 100) / 100;
     run.baseline = role === "sub" ? -25 : 30;
@@ -196,13 +201,13 @@ function inlinePieces(xml: string): MathPiece[] {
 }
 
 /** A limit sits under (`limLow`) or over (`limUpp`) the operator, with no fraction bar. */
-function limitRun(inner: string, low: boolean): TextRun | null {
+function limitRun(inner: string, low: boolean, scheme: Record<string, string>): TextRun | null {
   const base = inlinePieces(child(inner, "e"));
   const limit = inlinePieces(child(inner, "lim"));
   if (!base.length && !limit.length) return null;
   return {
     text: `${pieceText(base)}${pieceText(limit)}`,
-    ...runProps(inner),
+    ...runProps(inner, scheme),
     fraction: {
       num: low ? base : limit,
       den: low ? limit : base,
@@ -211,50 +216,50 @@ function limitRun(inner: string, low: boolean): TextRun | null {
   };
 }
 
-function fractionRun(inner: string): TextRun | null {
+function fractionRun(inner: string, scheme: Record<string, string>): TextRun | null {
   const num = inlinePieces(child(inner, "num"));
   const den = inlinePieces(child(inner, "den"));
   if (!num.length && !den.length) return null;
   return {
     text: `${pieceText(num)}/${pieceText(den)}`,
-    ...runProps(inner),
+    ...runProps(inner, scheme),
     fraction: { num, den },
   };
 }
 
-function runsIn(xml: string, role: "base" | "sub" | "sup"): TextRun[] {
+function runsIn(xml: string, role: "base" | "sub" | "sup", scheme: Record<string, string>): TextRun[] {
   const runs: TextRun[] = [];
   for (const block of topElements(xml)) {
     if (block.tag === "r") {
       const text = texts(block.inner);
-      if (text) runs.push(applyProps(text, block.inner, role));
+      if (text) runs.push(applyProps(text, block.inner, role, scheme));
     } else if (block.tag === "sSub" || block.tag === "sSup" || block.tag === "sSubSup") {
-      runs.push(...runsIn(child(block.inner, "e"), role));
-      if (block.tag !== "sSup") runs.push(...runsIn(child(block.inner, "sub"), "sub"));
-      if (block.tag !== "sSub") runs.push(...runsIn(child(block.inner, "sup"), "sup"));
+      runs.push(...runsIn(child(block.inner, "e"), role, scheme));
+      if (block.tag !== "sSup") runs.push(...runsIn(child(block.inner, "sub"), "sub", scheme));
+      if (block.tag !== "sSub") runs.push(...runsIn(child(block.inner, "sup"), "sup", scheme));
     } else if (block.tag === "f") {
-      const stacked = fractionRun(block.inner);
+      const stacked = fractionRun(block.inner, scheme);
       if (stacked) runs.push(stacked);
     } else if (block.tag === "limLow" || block.tag === "limUpp") {
-      const stacked = limitRun(block.inner, block.tag === "limLow");
+      const stacked = limitRun(block.inner, block.tag === "limLow", scheme);
       if (stacked) runs.push(stacked);
     } else if (block.tag === "d") {
       const marks = delimiterChars(block.inner);
-      if (marks.beg) runs.push(applyProps(marks.beg, block.inner, role));
-      runs.push(...runsIn(child(block.inner, "e"), role));
-      if (marks.end) runs.push(applyProps(marks.end, block.inner, role));
+      if (marks.beg) runs.push(applyProps(marks.beg, block.inner, role, scheme));
+      runs.push(...runsIn(child(block.inner, "e"), role, scheme));
+      if (marks.end) runs.push(applyProps(marks.end, block.inner, role, scheme));
     } else if (block.tag === "rad") {
-      const base = runsIn(child(block.inner, "e"), role);
+      const base = runsIn(child(block.inner, "e"), role, scheme);
       const mark = radicalMark(block.inner);
-      if (!base.length) runs.push(applyProps(mark, block.inner, role));
+      if (!base.length) runs.push(applyProps(mark, block.inner, role, scheme));
       else {
         base[0] = { ...base[0], text: mark + base[0].text };
         runs.push(...base);
       }
     } else if (block.tag === "acc") {
-      const base = runsIn(child(block.inner, "e"), role);
+      const base = runsIn(child(block.inner, "e"), role, scheme);
       const mark = decode(/<m:chr\b[^>]*\bm:val="([^"]*)"/.exec(block.inner)?.[1] ?? "\u0305");
-      if (!base.length) runs.push(applyProps(mark, block.inner, role));
+      if (!base.length) runs.push(applyProps(mark, block.inner, role, scheme));
       else {
         base[base.length - 1] = {
           ...base[base.length - 1],
@@ -262,7 +267,7 @@ function runsIn(xml: string, role: "base" | "sub" | "sup"): TextRun[] {
         };
         runs.push(...base);
       }
-    } else runs.push(...runsIn(block.inner, role));
+    } else runs.push(...runsIn(block.inner, role, scheme));
   }
   return runs;
 }
@@ -271,7 +276,7 @@ function runsIn(xml: string, role: "base" | "sub" | "sup"): TextRun[] {
  * DrawingML stores equations as OMML (`a14:m` / `m:oMath`), not as `a:t`.
  * Subscripts and superscripts become shifted runs. A fraction stays stacked.
  */
-export function officeMathRuns(xml: string): TextRun[] {
+export function officeMathRuns(xml: string, scheme: Record<string, string> = {}): TextRun[] {
   const runs: TextRun[] = [];
   let cursor = 0;
   while (cursor < xml.length) {
@@ -282,7 +287,7 @@ export function officeMathRuns(xml: string): TextRun[] {
     const block = elementInner(xml, tag, start);
     if (!block) break;
     const body = para ? (elementAt(block.inner, "oMath")?.inner ?? "") : block.inner;
-    runs.push(...runsIn(body, "base").map(run => ({ ...run, math: true })));
+    runs.push(...runsIn(body, "base", scheme).map(run => ({ ...run, math: true })));
     cursor = block.end;
   }
   return runs;

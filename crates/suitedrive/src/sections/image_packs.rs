@@ -36,15 +36,17 @@ fn extract_images(
             else {
                 return;
             };
-            if !mime.to_ascii_lowercase().starts_with("image/") {
+            let mime = mime.to_ascii_lowercase();
+            if !(mime.starts_with("image/")
+                || mime.starts_with("video/")
+                || mime.starts_with("audio/"))
+            {
                 return;
             }
             if let Ok(bytes) = STANDARD.decode(data) {
                 let hash = Hash::of(&bytes).to_string();
                 used.insert(hash.clone());
-                images
-                    .entry(hash.clone())
-                    .or_insert_with(|| (mime.to_ascii_lowercase(), bytes));
+                images.entry(hash.clone()).or_insert_with(|| (mime, bytes));
                 *text = format!("slmedia://{hash}");
             }
         }

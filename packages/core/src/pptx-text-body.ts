@@ -230,7 +230,7 @@ export function textBodyParser({
       while ((rMatch = rRx.exec(pXml)) !== null) {
         const rXml = rMatch[0];
         if (/^<a14:m\b|^<m:oMath/.test(rXml)) {
-          const mathRuns = officeMathRuns(rXml).filter((run) => run.text);
+          const mathRuns = officeMathRuns(rXml, scheme).filter((run) => run.text);
           if (mathRuns.length && rXml.length <= 262144) {
             const signature = officeMathSignature(mathRuns);
             if (signature.length <= 262144) mathRuns[0].officeMath = {
